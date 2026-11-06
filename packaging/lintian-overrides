@@ -1,0 +1,6 @@
+# Go binaries are deliberately statically linked (CGO_ENABLED=0), so the
+# package has no shared-library dependencies.
+keepledger: statically-linked-binary [usr/bin/keepledgerd]
+
+# Only applies to packages uploaded to the Debian archive (ITP bugs).
+keepledger: initial-upload-closes-no-bugs

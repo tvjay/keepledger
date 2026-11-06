@@ -1,0 +1,11 @@
+# Everything is built and installed on Debian: always use LF line endings.
+# A maintainer script with CRLF endings breaks package installation.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+
+# QIF fixtures keep their CRLF line endings and Windows-1252 bytes.
+internal/qif/testdata/*.qif -text

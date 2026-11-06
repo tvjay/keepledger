@@ -1,0 +1,49 @@
+[Unit]
+Description=keepledger personal finance records
+Documentation=https://github.com/tvjay/keepledger
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=keepledger
+Group=keepledger
+ExecStart=/usr/bin/keepledgerd --config /etc/keepledger/config.toml
+Restart=on-failure
+RestartSec=5
+UMask=0027
+
+# Hardening
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+DevicePolicy=closed
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+KeyringMode=private
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/keepledger /var/backups/keepledger
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# nfpm configuration for the keepledger .deb. Run from the repository root by
+# scripts/build.sh, which sets VERSION and generates the files under build/.
+name: keepledger
+arch: amd64
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: "1"
+section: misc
+priority: optional
+maintainer: TVJAY <11197859+tvjay@users.noreply.github.com>
+vendor: keepledger contributors
+homepage: https://github.com/tvjay/keepledger
+# No license: field; Debian has no such control field (lintian:
+# unknown-field). The license is in /usr/share/doc/keepledger/copyright.
+description: |-
+  Self-hosted personal finance record keeping
+  keepledger keeps a complete, permanent record of household finances:
+  accounts, transactions, reconciliations, receipts and cost basis.
+  It is a record-keeping tool, not a budgeting app.
+
+depends:
+  - systemd
+suggests:
+  - nginx | caddy
+
+contents:
+  - src: build/keepledgerd
+    dst: /usr/bin/keepledgerd
+    file_info:
+      mode: 0755
+  - src: packaging/config.toml
+    dst: /etc/keepledger/config.toml
+    type: config|noreplace
+    file_info:
+      mode: 0644
+  - src: packaging/keepledger.service
+    dst: /usr/lib/systemd/system/keepledger.service
+    file_info:
+      mode: 0644
+  - src: packaging/sysusers.conf
+    dst: /usr/lib/sysusers.d/keepledger.conf
+    file_info:
+      mode: 0644
+  - src: packaging/tmpfiles.conf
+    dst: /usr/lib/tmpfiles.d/keepledger.conf
+    file_info:
+      mode: 0644
+  - src: build/copyright
+    dst: /usr/share/doc/keepledger/copyright
+    file_info:
+      mode: 0644
+  - src: build/THIRD-PARTY-NOTICES
+    dst: /usr/share/doc/keepledger/THIRD-PARTY-NOTICES
+    file_info:
+      mode: 0644
+  - src: build/changelog.Debian.gz
+    dst: /usr/share/doc/keepledger/changelog.Debian.gz
+    file_info:
+      mode: 0644
+  - src: build/keepledgerd.8.gz
+    dst: /usr/share/man/man8/keepledgerd.8.gz
+    file_info:
+      mode: 0644
+  - src: packaging/nginx.conf.example
+    dst: /usr/share/doc/keepledger/nginx.conf.example
+    file_info:
+      mode: 0644
+  - src: packaging/lintian-overrides
+    dst: /usr/share/lintian/overrides/keepledger
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: packaging/scripts/postinst
+  preremove: packaging/scripts/prerm
+  postremove: packaging/scripts/postrm

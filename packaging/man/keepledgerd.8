@@ -1,0 +1,99 @@
+.\" SPDX-License-Identifier: AGPL-3.0-or-later
+.TH KEEPLEDGERD 8 2026-11-05 keepledger "System Administration"
+.SH NAME
+keepledgerd \- keepledger personal finance records server
+.SH SYNOPSIS
+.B keepledgerd
+.RB [ \-\-config
+.IR file ]
+.br
+.B keepledgerd
+.RB [ \-\-config
+.IR file ]
+.B \-\-reset\-password
+.I user
+.br
+.B keepledgerd \-\-version
+.SH DESCRIPTION
+.B keepledgerd
+is the web server for keepledger, a self-hosted personal finance
+record-keeping application.
+It serves the web interface and API on the address set by
+.B listen
+in the configuration file.
+Everything is managed from the web interface: users, imports, backups,
+restoring a backup, and checking the database
+.RB ( Settings ).
+.PP
+It is normally run by systemd as
+.BR keepledger.service ,
+under the
+.B keepledger
+system user.
+.SS Backups
+The server backs up the database on the schedule set in the web
+interface (by default every night at 03:15, server time), or a minute
+after starting if it missed one.
+After each automatic backup it deletes backups older than the retention
+period (by default 30 days) while always keeping the newest few (by
+default 7).
+Before a new version changes the database's structure it makes a
+.B pre-upgrade
+backup and stops if that fails.
+.PP
+A restore chosen in the web interface is applied when the server
+restarts, which it does by itself: it exits with status 75 and systemd
+starts it again.
+The database being replaced is saved first as a
+.B pre-restore
+backup.
+.SH OPTIONS
+.TP
+.BI \-\-config " file"
+Read the configuration from
+.IR file .
+The default is
+.IR /etc/keepledger/config.toml .
+.TP
+.BI \-\-reset\-password " user"
+Set a new password for
+.I user
+and exit, for an administrator who can no longer log in.
+The password is asked for twice on the terminal, or read from the first
+line of standard input.
+The user's sessions are logged out.
+Run as root, it switches to the
+.B keepledger
+user first.
+The server can keep running meanwhile.
+.TP
+.B \-\-version
+Print version information and exit.
+.SH FILES
+.TP
+.I /etc/keepledger/config.toml
+Configuration file.
+.TP
+.I /etc/keepledger/secret.key
+Key used to encrypt stored secrets.
+It is created on install and removed only when the package is purged.
+.TP
+.I /var/lib/keepledger
+Database and attachments.
+.TP
+.I /var/backups/keepledger
+Backups.
+.SH EXAMPLES
+Reset the password of the admin
+.BR jay :
+.PP
+.RS
+.B sudo keepledgerd \-\-reset\-password jay
+.RE
+.SH SEE ALSO
+.BR systemctl (1),
+.BR journalctl (1)
+.SH LICENSE
+keepledger is licensed under the GNU Affero General Public License,
+version 3 or later.
+Source code: https://github.com/tvjay/keepledger

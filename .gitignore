@@ -1,0 +1,27 @@
+# Build output
+/build/
+/dist/
+/web/dist/*
+!/web/dist/.gitkeep
+/web/node_modules/
+
+# Local data and secrets: never commit
+*.db
+*.db-*
+secret.key
+*.qif
+# Synthetic test fixtures only (never real financial data).
+!/internal/qif/testdata/*.qif
+*.qfx
+*.ofx
+/data/
+
+# Private planning notes (internal hostnames and personal details)
+/PLAN.md
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

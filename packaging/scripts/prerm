@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -e
+
+# On upgrade the service keeps running until postinst restarts it.
+if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then
+	deb-systemd-invoke stop keepledger.service >/dev/null || true
+fi
+
+exit 0

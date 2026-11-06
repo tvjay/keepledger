@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -e
+
+if [ -d /run/systemd/system ]; then
+	systemctl --system daemon-reload >/dev/null || true
+fi
+
+if [ "$1" = "remove" ] && command -v deb-systemd-helper >/dev/null; then
+	deb-systemd-helper mask keepledger.service >/dev/null || true
+fi
+
+# Financial records are deleted only on purge, never on a plain remove.
+if [ "$1" = "purge" ]; then
+	if command -v deb-systemd-helper >/dev/null; then
+		for unit in keepledger.service; do
+			deb-systemd-helper purge "$unit" >/dev/null || true
+			deb-systemd-helper unmask "$unit" >/dev/null || true
+		done
+	fi
+	rm -rf /var/lib/keepledger /var/backups/keepledger
+	rm -f /etc/keepledger/secret.key
+	rmdir --ignore-fail-on-non-empty /etc/keepledger 2>/dev/null || true
+fi
+
+exit 0

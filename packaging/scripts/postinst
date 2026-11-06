@@ -1,0 +1,63 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -e
+
+if [ "$1" = "configure" ]; then
+	systemd-sysusers /usr/lib/sysusers.d/keepledger.conf
+	systemd-tmpfiles --create /usr/lib/tmpfiles.d/keepledger.conf
+
+	# Key for encrypting stored secrets (bank sync credentials). Generated
+	# once and never replaced by upgrades; removed only on purge.
+	if [ ! -e /etc/keepledger/secret.key ]; then
+		(
+			umask 077
+			head -c 32 /dev/urandom | base64 > /etc/keepledger/secret.key
+		)
+		chown root:keepledger /etc/keepledger/secret.key
+		chmod 0640 /etc/keepledger/secret.key
+	fi
+fi
+
+# Versions before 0.2 backed up from a separate systemd timer; the server
+# does it itself now. dpkg has removed the timer's files: stop and forget it.
+if [ "$1" = "configure" ] && [ -n "$2" ] && command -v deb-systemd-helper >/dev/null; then
+	if [ -d /run/systemd/system ]; then
+		deb-systemd-invoke stop keepledger-backup.timer >/dev/null 2>&1 || true
+	fi
+	deb-systemd-helper purge keepledger-backup.timer >/dev/null 2>&1 || true
+	deb-systemd-helper unmask keepledger-backup.timer >/dev/null 2>&1 || true
+fi
+
+# systemd unit handling, following debhelper's generated snippets.
+if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] || [ "$1" = "abort-deconfigure" ] || [ "$1" = "abort-remove" ]; then
+	for unit in keepledger.service; do
+		deb-systemd-helper unmask "$unit" >/dev/null || true
+		if deb-systemd-helper --quiet was-enabled "$unit"; then
+			deb-systemd-helper enable "$unit" >/dev/null || true
+		else
+			deb-systemd-helper update-state "$unit" >/dev/null || true
+		fi
+	done
+
+	if [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+		if [ -n "$2" ]; then
+			action=restart
+		else
+			action=start
+		fi
+		for unit in keepledger.service; do
+			if ! deb-systemd-invoke "$action" "$unit" >/dev/null; then
+				echo "keepledger: $unit failed to $action; see: journalctl -u $unit" >&2
+			fi
+		done
+	fi
+fi
+
+if [ "$1" = "configure" ] && [ -z "$2" ]; then
+	echo "keepledger is installed and listening on http://127.0.0.1:8080"
+	echo "Settings: /etc/keepledger/config.toml"
+	echo "First run: open the web UI to create the admin account."
+fi
+
+exit 0
