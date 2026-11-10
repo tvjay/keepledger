@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/tvjay/keepledger/internal/audit"
@@ -370,6 +371,93 @@ func transferKey(from, to int64, date string, amountTo int64) string {
 
 func id64(v int64) *int64 { return &v }
 
+// plainTransfer is a transfer planned from one account's record, waiting
+// for the other account's record of it.
+type plainTransfer struct {
+	p        *planned
+	from, to int64 // the record's account, and the other account
+	amount   int64 // into from: negative when money left from
+	mirrored bool  // the other account's record was found and merged
+}
+
+// transferDateSlack is how many days apart a transfer's two records may be
+// dated and still be recognized as the same transfer.
+const transferDateSlack = 10
+
+// pairLooseTransfers merges transfers whose two records Quicken dated
+// differently (one side's date edited, or bank matching moved it), which
+// the exact match by date missed: same two accounts, opposite amounts, at
+// most transferDateSlack days apart, nearest first. The merged transfer
+// keeps the date of the account the money left, and a warning names it.
+func (im *qifImporter) pairLooseTransfers(out []*planned, plain []*plainTransfer) []*planned {
+	var loose []*plainTransfer
+	for _, x := range plain {
+		if !x.mirrored {
+			loose = append(loose, x)
+		}
+	}
+	used := map[*plainTransfer]bool{}
+	drop := map[*planned]bool{}
+	for _, a := range loose {
+		if used[a] {
+			continue
+		}
+		var best *plainTransfer
+		bestDays := transferDateSlack + 1
+		for _, b := range loose {
+			if used[b] || b == a || b.from != a.to || b.to != a.from || b.amount != -a.amount {
+				continue
+			}
+			if d := daysApart(a.p.t.Date, b.p.t.Date); d < bestDays {
+				best, bestDays = b, d
+			}
+		}
+		if best == nil {
+			continue
+		}
+		keep, gone := a, best
+		if keep.amount > 0 {
+			keep, gone = best, a
+		}
+		keep.p.t.Postings[1].Status = gone.p.t.Postings[0].Status
+		drop[gone.p] = true
+		used[a], used[best] = true, true
+		im.res.TransfersMerged++
+		amount := keep.amount
+		if amount < 0 {
+			amount = -amount
+		}
+		im.warn("transfer of %s from %q to %q is dated %s in %q and %s in %q; imported once, dated %s",
+			centsText(amount), im.info[keep.from].Name, im.info[keep.to].Name,
+			keep.p.t.Date, im.info[keep.from].Name, gone.p.t.Date, im.info[gone.from].Name, keep.p.t.Date)
+	}
+	if len(drop) == 0 {
+		return out
+	}
+	kept := out[:0]
+	for _, p := range out {
+		if !drop[p] {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
+// daysApart is the number of days between two YYYY-MM-DD dates, or a large
+// number if either doesn't parse.
+func daysApart(a, b string) int {
+	ta, errA := time.Parse(dateFormat, a)
+	tb, errB := time.Parse(dateFormat, b)
+	if errA != nil || errB != nil {
+		return 1 << 30
+	}
+	d := ta.Sub(tb).Hours() / 24
+	if d < 0 {
+		d = -d
+	}
+	return int(d + 0.5)
+}
+
 // run imports the accounts and their transactions.
 func (im *qifImporter) run(f *qif.File) error {
 	// Create every account first, in file order, so transfers can name them.
@@ -425,6 +513,8 @@ func (im *qifImporter) run(f *qif.File) error {
 
 	// Plain transfers already planned, waiting for their mirror.
 	emitted := map[string][]*Posting{}
+	var plain []*plainTransfer             // plain transfers planned from one side
+	byLeg := map[*Posting]*plainTransfer{} // keyed by the other side's posting
 	var out []*planned
 	for ai, a := range f.Accounts {
 		aid := acctIDs[ai]
@@ -476,6 +566,7 @@ func (im *qifImporter) run(f *qif.File) error {
 				}
 				if legs := emitted[key]; len(legs) > 0 {
 					legs[0].Status = main.Status
+					byLeg[legs[0]].mirrored = true
 					emitted[key] = legs[1:]
 					im.res.TransfersMerged++
 					continue
@@ -484,6 +575,9 @@ func (im *qifImporter) run(f *qif.File) error {
 				p := &planned{t: t, account: aid, line: q.Line}
 				back := transferKey(aid, bid, q.Date, -q.Amount)
 				emitted[back] = append(emitted[back], &p.t.Postings[1])
+				pt := &plainTransfer{p: p, from: aid, to: bid, amount: q.Amount}
+				plain = append(plain, pt)
+				byLeg[&p.t.Postings[1]] = pt
 				out = append(out, p)
 				continue
 
@@ -501,6 +595,8 @@ func (im *qifImporter) run(f *qif.File) error {
 			out = append(out, &planned{t: t, account: aid, line: q.Line})
 		}
 	}
+
+	out = im.pairLooseTransfers(out, plain)
 
 	for _, p := range out {
 		if err := im.insert(p); err != nil {

@@ -371,3 +371,47 @@ func TestMergeNamesUnnamedAccount(t *testing.T) {
 		t.Errorf("accounts %+v", m.Accounts)
 	}
 }
+
+// Quicken can date a transfer's two records differently (one side's date
+// edited, or bank matching moved it). Within a few days, the two records
+// are still one transfer; far apart, they are left as two.
+func TestImportTransferDatedDifferently(t *testing.T) {
+	file := func(name, txns string) qif.Named {
+		f, err := qif.Parse(strings.NewReader("!Account\nN" + name + "\nTBank\n^\n!Type:Bank\n" + txns))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return qif.Named{Name: name + ".QIF", File: f}
+	}
+	merged, err := qif.Merge([]qif.Named{
+		file("Checking", "D03/17/2023\nT-37.00\nL[Haley]\n^\nD06/01/2023\nT-50.00\nL[Haley]\n^\n"),
+		file("Haley", "D03/20/2023\nT37.00\nL[Checking]\n^\nD06/16/2023\nT50.00\nL[Checking]\n^\n"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := newStore(t)
+	res, err := s.ImportQIF(context.Background(), actor, merged, ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// $37 three days apart: one transfer. $50 fifteen days apart: two.
+	if res.Transactions != 3 || res.TransfersMerged != 1 {
+		t.Errorf("transactions %d, merged %d; want 3 and 1", res.Transactions, res.TransfersMerged)
+	}
+	// The merged transfer keeps the date of the account the money left.
+	var warned bool
+	for _, w := range res.Warnings {
+		warned = warned || strings.Contains(w, "$37.00") && strings.Contains(w, "2023-03-20") &&
+			strings.HasSuffix(w, "imported once, dated 2023-03-17")
+	}
+	if !warned {
+		t.Errorf("no warning about the $37.00 transfer: %v", res.Warnings)
+	}
+	// $37 once, plus the $50 from both sides.
+	for _, a := range res.Accounts {
+		if a.Name == "Checking" && a.Balance != -13700 || a.Name == "Haley" && a.Balance != 13700 {
+			t.Errorf("%s balance %d", a.Name, a.Balance)
+		}
+	}
+}
