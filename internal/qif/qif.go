@@ -45,6 +45,9 @@ type Account struct {
 	// it is empty and InvestmentRecords counts what was skipped.
 	Transactions      []Transaction
 	InvestmentRecords int
+	// Unnamed is set when the file never named the account (a register
+	// exported without its !Account record); Name is then a placeholder.
+	Unnamed bool
 }
 
 // IsInvestment reports whether the account holds securities.
@@ -221,6 +224,7 @@ func (p *parser) startAccount(lineNo int, qifType string, sect section) {
 	if acct == nil {
 		name := "Imported " + qifType
 		acct = p.account(name)
+		acct.Unnamed = true
 		p.warn(lineNo, "no !Account record before !Type:%s; using the account name %q", qifType, name)
 	}
 	if acct.Type == "" {

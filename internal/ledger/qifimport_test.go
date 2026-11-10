@@ -4,6 +4,7 @@ package ledger
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -295,5 +296,78 @@ func TestImportMarksTaxDeductible(t *testing.T) {
 	}
 	if len(r.Groups) != 1 || r.Groups[0].Category != "Charity" || len(r.Groups[0].Items) == 0 {
 		t.Errorf("deductions after import: %+v", r.Groups)
+	}
+}
+
+// Quicken editions that export one account per file: importing the files
+// together must give the same result as one export of every account, with
+// each transfer merged instead of imported from both sides.
+func TestImportPerAccountFiles(t *testing.T) {
+	ctx := context.Background()
+	whole := parseSample(t)
+	var files []qif.Named
+	for _, a := range whole.Accounts {
+		f := &qif.File{Categories: whole.Categories, Classes: whole.Classes}
+		for _, b := range whole.Accounts {
+			copyB := &qif.Account{Name: b.Name, Type: b.Type}
+			if b.Name == a.Name {
+				copyB.Transactions = b.Transactions
+				copyB.InvestmentRecords = b.InvestmentRecords
+			}
+			f.Accounts = append(f.Accounts, copyB)
+		}
+		files = append(files, qif.Named{Name: a.Name + ".QIF", File: f})
+	}
+	merged, err := qif.Merge(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s1, _ := newStore(t)
+	want, err := s1.ImportQIF(ctx, actor, parseSample(t), ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, _ := newStore(t)
+	got, err := s2.ImportQIF(ctx, actor, merged, ImportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Transactions != want.Transactions || got.TransfersMerged != want.TransfersMerged || got.TransfersMerged == 0 {
+		t.Errorf("per-account files: %d transactions, %d transfers merged; one file: %d, %d",
+			got.Transactions, got.TransfersMerged, want.Transactions, want.TransfersMerged)
+	}
+	balances := func(r *ImportResult) map[string]int64 {
+		m := map[string]int64{}
+		for _, a := range r.Accounts {
+			m[a.Name] = a.Balance
+			if !a.Investment && !a.Verified {
+				t.Errorf("%s not verified: %+v", a.Name, a)
+			}
+		}
+		return m
+	}
+	if g, w := balances(got), balances(want); fmt.Sprint(g) != fmt.Sprint(w) {
+		t.Errorf("balances %v, want %v", g, w)
+	}
+
+	// The same account's transactions in two files would import twice.
+	if _, err := qif.Merge(append(files, qif.Named{Name: "again.QIF", File: files[0].File})); err == nil {
+		t.Error("merged two files holding the same account's transactions")
+	}
+}
+
+// A register exported without its account record takes the file's name.
+func TestMergeNamesUnnamedAccount(t *testing.T) {
+	f, err := qif.Parse(strings.NewReader("!Type:Bank\nD01/02/2026\nT-5.00\nPCoffee\n^\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := qif.Merge([]qif.Named{{Name: `C:\exports\Haley's Checking.QIF`, File: f}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Accounts) != 1 || m.Accounts[0].Name != "Haley's Checking" || len(m.Accounts[0].Transactions) != 1 {
+		t.Errorf("accounts %+v", m.Accounts)
 	}
 }

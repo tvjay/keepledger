@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Import a Quicken QIF export: choose a file, review a preview (a full
+// Import a Quicken QIF export: choose a file (or one per account), review a preview (a full
 // import that the server rolls back), then import it for real. Past
 // imports can be undone.
 import { useCallback, useEffect, useState } from 'react'
@@ -46,16 +46,16 @@ function Result({ res }) {
         <div className="error">
           <p>
             <strong>
-              This file has no transactions for {listNames(notExported)}. Their balances below come only from transfers
-              with other accounts, so they are wrong.
+              There are no transactions for {listNames(notExported)}. Their balances below come only from transfers with
+              other accounts, so they are wrong.
             </strong>{' '}
             Quicken exported one account instead of all of them.
           </p>
           <p>
-            In Quicken, choose <strong>File → Export → QIF File</strong>, set <strong>Quicken Account to Export From</strong>{' '}
-            to <strong>&lt;All Accounts&gt;</strong>, cover your whole history, and include Transactions, Account list and
-            Category list. Then import that file instead (use Settings → Preferences → Reset first if you already imported
-            this one).
+            In Quicken, choose <strong>File → Export → QIF File</strong> and set <strong>Quicken Account to Export From</strong>{' '}
+            to <strong>&lt;All Accounts&gt;</strong>. If that choice isn't there, export each account to its own file, and
+            select all the files together here. Cover your whole history and include the account list and category list.
+            (Use Settings → Preferences → Reset first if you already imported these transactions.)
           </p>
         </div>
       )}
@@ -138,7 +138,7 @@ function Result({ res }) {
 }
 
 export default function Import({ onChanged, embedded }) {
-  const [file, setFile] = useState(null) // { name, base64 }
+  const [files, setFiles] = useState(null) // [{ name, base64 }], imported together
   const [skipUnused, setSkipUnused] = useState(false)
   const [preview, setPreview] = useState(null)
   const [done, setDone] = useState(null)
@@ -153,21 +153,20 @@ export default function Import({ onChanged, embedded }) {
   }, [])
   useEffect(loadBatches, [loadBatches])
 
-  const send = (f, dryRun, skip = skipUnused) =>
+  const send = (fs, dryRun, skip = skipUnused) =>
     post('/api/import/qif', {
-      filename: f.name,
-      content_base64: f.base64,
+      files: fs.map((f) => ({ filename: f.name, content_base64: f.base64 })),
       dry_run: dryRun,
       skip_unused_categories: skip,
     })
 
-  const showPreview = async (f, skip) => {
+  const showPreview = async (fs, skip) => {
     setPreview(null)
     setDone(null)
     setError(null)
     setBusy(true)
     try {
-      setPreview(await send(f, true, skip))
+      setPreview(await send(fs, true, skip))
     } catch (err) {
       setError(err.message)
     } finally {
@@ -175,28 +174,30 @@ export default function Import({ onChanged, embedded }) {
     }
   }
 
+  // Several files are imported together (Quicken editions that export one
+  // account per file), so a transfer between them is recognized once.
   const choose = async (e) => {
-    const picked = e.target.files?.[0]
+    const picked = [...(e.target.files ?? [])]
     e.target.value = ''
-    if (!picked) return
-    const f = { name: picked.name, base64: toBase64(await picked.arrayBuffer()) }
-    setFile(f)
-    showPreview(f, skipUnused)
+    if (picked.length === 0) return
+    const fs = await Promise.all(picked.map(async (p) => ({ name: p.name, base64: toBase64(await p.arrayBuffer()) })))
+    setFiles(fs)
+    showPreview(fs, skipUnused)
   }
 
   // Changing the option redoes the preview, so it always matches.
   const toggleSkip = (e) => {
     setSkipUnused(e.target.checked)
-    if (file) showPreview(file, e.target.checked)
+    if (files) showPreview(files, e.target.checked)
   }
 
   const doImport = async () => {
     setBusy(true)
     setError(null)
     try {
-      setDone(await send(file, false))
+      setDone(await send(files, false))
       setPreview(null)
-      setFile(null)
+      setFiles(null)
       loadBatches()
       onChanged()
     } catch (err) {
@@ -232,9 +233,10 @@ export default function Import({ onChanged, embedded }) {
       <div className="card">
         <h2>Quicken (QIF)</h2>
         <p className="muted">
-          In Quicken for Windows: <strong>File → Export → QIF File</strong>, choose <strong>All Accounts</strong>, and
-          include transactions, the account list and the category list. You'll see a preview before anything changes,
-          and an import can be undone.
+          In Quicken for Windows: <strong>File → Export → QIF File</strong>, choose <strong>&lt;All Accounts&gt;</strong>,
+          cover your whole history, and include the account list and the category list. If your Quicken only offers one
+          account at a time, export each account to its own file and <strong>select all the files together</strong>{' '}
+          below. You'll see a preview before anything changes, and an import can be undone.
         </p>
         <label className="check">
           <input type="checkbox" checked={skipUnused} onChange={toggleSkip} disabled={busy} />
@@ -245,7 +247,7 @@ export default function Import({ onChanged, embedded }) {
           categories your transactions use are created (with their parent categories).
         </p>
         <label className="file-pick">
-          <input type="file" accept=".qif,.QIF,text/plain" onChange={choose} disabled={busy} />
+          <input type="file" accept=".qif,.QIF,text/plain" multiple onChange={choose} disabled={busy} />
         </label>
         {busy && <p className="muted">Working…</p>}
         {error && <p className="error">{error}</p>}
@@ -253,7 +255,7 @@ export default function Import({ onChanged, embedded }) {
 
       {preview && (
         <div className="card">
-          <h2>Preview: {file?.name}</h2>
+          <h2>Preview: {files && listNames(files.map((f) => f.name))}</h2>
           <p className="hint">Nothing has been imported yet. Check the accounts below, then import.</p>
           <Result res={preview} />
           <div className="actions">
@@ -264,7 +266,7 @@ export default function Import({ onChanged, embedded }) {
               className="secondary"
               onClick={() => {
                 setPreview(null)
-                setFile(null)
+                setFiles(null)
               }}
               disabled={busy}
             >

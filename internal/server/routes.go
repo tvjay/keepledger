@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -507,37 +508,86 @@ func (s *Server) trendsReport(w http.ResponseWriter, r *http.Request, u *auth.Us
 
 // --- Imports (admin) ---
 
+type qifUpload struct {
+	Filename      string `json:"filename"`
+	ContentBase64 string `json:"content_base64"`
+}
+
+// importQIF imports one QIF file, or several imported together (Quicken
+// editions that export one account per file): files are combined first so
+// transfers between them are recognized once.
 func (s *Server) importQIF(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
 	var req struct {
-		Filename             string `json:"filename"`
-		ContentBase64        string `json:"content_base64"`
-		DryRun               bool   `json:"dry_run"`
-		SkipUnusedCategories bool   `json:"skip_unused_categories"`
+		qifUpload                        // a single file, as before
+		Files                []qifUpload `json:"files"` // or several
+		DryRun               bool        `json:"dry_run"`
+		SkipUnusedCategories bool        `json:"skip_unused_categories"`
 	}
 	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
-	data, err := base64.StdEncoding.DecodeString(req.ContentBase64)
+	uploads := req.Files
+	if len(uploads) == 0 {
+		uploads = []qifUpload{req.qifUpload}
+	}
+	var parsed []qif.Named
+	var names, sums []string
+	seen := map[string]string{}
+	for _, up := range uploads {
+		name := filepath.Base(strings.ReplaceAll(up.Filename, `\`, "/"))
+		data, err := base64.StdEncoding.DecodeString(up.ContentBase64)
+		if err != nil {
+			return nil, errBadRequest{"file content is not valid base64"}
+		}
+		if len(data) == 0 {
+			return nil, &ledger.InputError{Msg: name + " is empty"}
+		}
+		sum := sha256.Sum256(data)
+		h := hex.EncodeToString(sum[:])
+		if prev, dup := seen[h]; dup {
+			return nil, &ledger.InputError{Msg: fmt.Sprintf("%s and %s are the same file", prev, name)}
+		}
+		seen[h] = name
+		f, err := qif.Parse(bytes.NewReader(data))
+		if err != nil {
+			return nil, &ledger.InputError{Msg: "can't read " + name + " as QIF: " + err.Error()}
+		}
+		if len(f.Accounts) == 0 {
+			return nil, &ledger.InputError{Msg: "no accounts or transactions found in " + name + "; is it a Quicken QIF export?"}
+		}
+		parsed = append(parsed, qif.Named{Name: name, File: f})
+		names = append(names, name)
+		sums = append(sums, h)
+	}
+	f, err := qif.Merge(parsed)
 	if err != nil {
-		return nil, errBadRequest{"file content is not valid base64"}
+		return nil, &ledger.InputError{Msg: err.Error()}
 	}
-	if len(data) == 0 {
-		return nil, &ledger.InputError{Msg: "the file is empty"}
+	// The same set of files, in any order, can't be imported twice.
+	fingerprint := sums[0]
+	if len(sums) > 1 {
+		sort.Strings(sums)
+		all := sha256.Sum256([]byte(strings.Join(sums, "\n")))
+		fingerprint = hex.EncodeToString(all[:])
 	}
-	f, err := qif.Parse(bytes.NewReader(data))
-	if err != nil {
-		return nil, &ledger.InputError{Msg: "can't read the file as QIF: " + err.Error()}
-	}
-	if len(f.Accounts) == 0 {
-		return nil, &ledger.InputError{Msg: "no accounts or transactions found; is this a Quicken QIF export?"}
-	}
-	sum := sha256.Sum256(data)
 	return s.ledger.ImportQIF(r.Context(), u.Actor(), f, ledger.ImportOptions{
 		DryRun:               req.DryRun,
-		Filename:             filepath.Base(strings.ReplaceAll(req.Filename, `\`, "/")),
-		SHA256:               hex.EncodeToString(sum[:]),
+		Filename:             joinFileNames(names),
+		SHA256:               fingerprint,
 		SkipUnusedCategories: req.SkipUnusedCategories,
 	})
+}
+
+// joinFileNames lists uploaded file names for the import history, briefly.
+func joinFileNames(names []string) string {
+	if len(names) == 1 {
+		return names[0]
+	}
+	s := strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	if len(s) > 200 {
+		s = fmt.Sprintf("%s and %d more files", names[0], len(names)-1)
+	}
+	return s
 }
 
 func (s *Server) listImports(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
