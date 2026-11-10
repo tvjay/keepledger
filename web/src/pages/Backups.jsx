@@ -3,9 +3,10 @@
 // Settings > Backups (admins): the server's backups, backing up now,
 // downloading, restoring, deleting, and the database check. A restore restarts the
 // server, which applies it on the way up; the page waits, then reloads.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { del, get, post, put } from '../api.js'
 import { formatTimestamp } from '../time.js'
+import { DangerConfirm } from '../confirm.jsx'
 
 const REASONS = {
   nightly: 'Daily (automatic)',
@@ -229,25 +230,26 @@ function ScheduleForm({ list, onSaved }) {
 // Restore asks for the password and a typed RESTORE, then waits for the
 // server to come back and reloads the page.
 function Restore({ backup, onCancel }) {
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [error, setError] = useState(null)
-  const [state, setState] = useState('ask') // ask, sending, restarting, slow
+  const [state, setState] = useState('ask') // ask, restarting, slow
+  // Set when the page closes, so the wait below stops polling.
+  const closed = useRef(false)
+  useEffect(
+    () => () => {
+      closed.current = true
+    },
+    [],
+  )
 
-  const submit = (e) => {
-    e.preventDefault()
-    setState('sending')
-    setError(null)
-    post(`/api/backups/${encodeURIComponent(backup.name)}/restore`, { current_password: password, confirm })
-      .then(() => {
+  const restore = (password, confirm) =>
+    post(`/api/backups/${encodeURIComponent(backup.name)}/restore`, { current_password: password, confirm }).then(
+      () => {
         setState('restarting')
-        waitForServer().then((ok) => (ok ? window.location.reload() : setState('slow')))
-      })
-      .catch((err) => {
-        setError(err.message)
-        setState('ask')
-      })
-  }
+        waitForServer(() => closed.current).then((ok) => {
+          if (ok) window.location.reload()
+          else if (!closed.current) setState('slow')
+        })
+      },
+    )
 
   if (state === 'restarting' || state === 'slow') {
     return (
@@ -266,8 +268,14 @@ function Restore({ backup, onCancel }) {
   }
 
   return (
-    <form className="card danger-zone" onSubmit={submit}>
-      <h2>Restore this backup?</h2>
+    <DangerConfirm
+      title="Restore this backup?"
+      word="RESTORE"
+      action="Restore this backup"
+      busyAction="Restoring…"
+      onConfirm={restore}
+      onCancel={onCancel}
+    >
       <p>
         <strong>{formatTimestamp(backup.time)}</strong> ({reasonLabel(backup.reason).toLowerCase()})
       </p>
@@ -279,43 +287,17 @@ function Restore({ backup, onCancel }) {
         The current database is backed up first, so this can be undone by restoring that backup. keepledger restarts to
         do it; you may need to log in again.
       </p>
-      <fieldset disabled={state === 'sending'}>
-        <div className="row">
-          <label className="grow">
-            Your password
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          <label className="grow">
-            Type RESTORE to confirm
-            <input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" required />
-          </label>
-        </div>
-      </fieldset>
-      {error && <p className="error">{error}</p>}
-      <div className="actions">
-        <button type="button" className="secondary" onClick={onCancel} disabled={state === 'sending'}>
-          Cancel
-        </button>
-        <button type="submit" className="danger" disabled={state === 'sending' || confirm !== 'RESTORE' || !password}>
-          {state === 'sending' ? 'Restoring…' : 'Restore this backup'}
-        </button>
-      </div>
-    </form>
+    </DangerConfirm>
   )
 }
 
 // waitForServer waits for the server to go down and come back (up to a
-// minute), resolving true once it answers again.
-async function waitForServer() {
+// minute), resolving true once it answers again. It gives up early, false,
+// once stop() is true (the page was closed).
+async function waitForServer(stop) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   await sleep(2000)
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 60 && !stop(); i++) {
     try {
       const res = await fetch('/healthz', { cache: 'no-store' })
       if (res.ok) return true

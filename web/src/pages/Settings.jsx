@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { post } from '../api.js'
 import { allTimeZones, browserTimeZone, COMMON_TIME_ZONES, formatTimestamp } from '../time.js'
+import { DangerConfirm } from '../confirm.jsx'
 import Account from './Account.jsx'
 import Users from './Users.jsx'
 import AuditLog from './AuditLog.jsx'
@@ -135,30 +136,29 @@ function Preferences({ user, onUserChanged }) {
 // Reset deletes all financial data after the admin's password and a typed
 // DELETE. The server backs up the database first.
 function Reset({ onChanged }) {
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
-  const [busy, setBusy] = useState(false)
 
-  const submit = (e) => {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    post('/api/clear-all', { current_password: password, confirm })
-      .then((r) => {
-        setResult(r)
-        setPassword('')
-        setConfirm('')
-        onChanged()
-      })
-      .catch((err) => setError(err.message))
-      .finally(() => setBusy(false))
-  }
+  const reset = (password, confirm) =>
+    post('/api/clear-all', { current_password: password, confirm }).then((r) => {
+      setResult(r)
+      onChanged()
+    })
 
   return (
-    <form className="card danger-zone" onSubmit={submit}>
-      <h2>Reset</h2>
+    <DangerConfirm
+      title="Reset"
+      word="DELETE"
+      action="Delete all financial data"
+      busyAction="Resetting…"
+      onConfirm={reset}
+      notice={
+        result && (
+          <p className="notice">
+            Reset complete: all financial data was deleted. Backup: <code>{result.backup}</code>
+          </p>
+        )
+      }
+    >
       <p>
         Permanently deletes <strong>all financial data</strong>: every account, transaction, category, tag,
         reconciliation and import. Use it to start over, for example before importing from Quicken again.
@@ -167,36 +167,7 @@ function Reset({ onChanged }) {
         Users, their passwords and settings, and the audit log are kept. A backup of the database is made first, so an
         administrator can restore it from <a href="#/settings/backups">Settings → Backups</a>.
       </p>
-      <fieldset disabled={busy}>
-        <div className="row">
-          <label className="grow">
-            Your password
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          <label className="grow">
-            Type DELETE to confirm
-            <input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" required />
-          </label>
-        </div>
-      </fieldset>
-      {error && <p className="error">{error}</p>}
-      {result && (
-        <p className="notice">
-          Reset complete: all financial data was deleted. Backup: <code>{result.backup}</code>
-        </p>
-      )}
-      <div className="actions">
-        <button type="submit" className="danger" disabled={busy || confirm !== 'DELETE' || !password}>
-          {busy ? 'Resetting…' : 'Delete all financial data'}
-        </button>
-      </div>
-    </form>
+    </DangerConfirm>
   )
 }
 

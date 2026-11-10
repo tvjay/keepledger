@@ -24,6 +24,7 @@ import (
 	"github.com/tvjay/keepledger/internal/auth"
 	"github.com/tvjay/keepledger/internal/config"
 	"github.com/tvjay/keepledger/internal/ledger"
+	"github.com/tvjay/keepledger/internal/maint"
 )
 
 // sessionCookie is the name of the login session cookie.
@@ -199,7 +200,7 @@ func (s *Server) handleError(w http.ResponseWriter, r *http.Request, err error) 
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &tooBig):
 		writeError(w, http.StatusRequestEntityTooLarge, "request too large")
-	case errors.Is(err, ledger.ErrNotFound), errors.Is(err, auth.ErrNotFound):
+	case errors.Is(err, ledger.ErrNotFound), errors.Is(err, auth.ErrNotFound), errors.Is(err, maint.ErrNoBackup):
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, auth.ErrInvalidLogin):
 		writeError(w, http.StatusUnauthorized, err.Error())

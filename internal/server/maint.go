@@ -12,7 +12,6 @@ import (
 
 	"github.com/tvjay/keepledger/internal/auth"
 	"github.com/tvjay/keepledger/internal/backup"
-	"github.com/tvjay/keepledger/internal/ledger"
 	"github.com/tvjay/keepledger/internal/maint"
 )
 
@@ -96,10 +95,8 @@ type fileResponse struct {
 }
 
 func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	// An unknown name is maint.ErrNoBackup, which handleError reports as 404.
 	f, err := maint.Find(s.cfg.BackupDir, r.PathValue("name"))
-	if errors.Is(err, maint.ErrNoBackup) {
-		return nil, ledger.ErrNotFound
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -107,11 +104,7 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request, u *auth.
 }
 
 func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
-	err := maint.Delete(r.Context(), s.db, s.cfg.BackupDir, r.PathValue("name"), u.Actor())
-	if errors.Is(err, maint.ErrNoBackup) {
-		return nil, ledger.ErrNotFound
-	}
-	if err != nil {
+	if err := maint.Delete(r.Context(), s.db, s.cfg.BackupDir, r.PathValue("name"), u.Actor()); err != nil {
 		return nil, err
 	}
 	return s.listBackups(w, r, u)
@@ -158,11 +151,11 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, u *auth.U
 		return nil, err
 	}
 	err := maint.RequestRestore(r.Context(), s.cfg.DataDir, s.cfg.BackupDir, r.PathValue("name"), u.Actor())
-	if errors.Is(err, maint.ErrNoBackup) {
-		return nil, ledger.ErrNotFound
+	if err != nil && !errors.Is(err, maint.ErrNoBackup) {
+		err = &auth.InputError{Msg: "can't restore that backup: " + err.Error()}
 	}
 	if err != nil {
-		return nil, &auth.InputError{Msg: "can't restore that backup: " + err.Error()}
+		return nil, err
 	}
 	s.hooks.Restart()
 	return map[string]bool{"restarting": true}, nil
