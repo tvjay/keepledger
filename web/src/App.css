@@ -834,6 +834,29 @@ tfoot th {
   border-bottom: none;
 }
 
+/* Tax report: each category opens with a shaded band, set apart from the
+   category before it by a gap. */
+table.tax-report tr.group th {
+  padding: 0.6rem 0.75rem;
+  font-size: 0.98rem;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--fg);
+  background: var(--accent-soft);
+  border-top: 1.5rem solid var(--panel);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+table.tax-report tbody tr.group:first-child th {
+  border-top: none;
+}
+
+table.tax-report tr.group th .muted {
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+
 tfoot th {
   font-size: 1rem;
 }
