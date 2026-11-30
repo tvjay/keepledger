@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Invoices sent and waiting to be paid. They change no balance or report
+// until marked paid, which records the deposit.
+import { useCallback, useEffect, useState } from 'react'
+import { del, get, post, put, useGet } from '../api.js'
+import { categoryDepth, centsToInput, formatCents, isoDate, parseAmount, today } from '../money.js'
+
+// daysUntil("2026-12-01") is how many days from today that is; negative
+// once it has passed.
+const daysUntil = (date) => Math.round((Date.parse(date) - Date.parse(today())) / 86400000)
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+function dueLabel(invoice) {
+  const days = daysUntil(invoice.due_on)
+  if (days < 0) return `${plural(-days, 'day')} overdue`
+  if (days === 0) return 'Due today'
+  return `Due in ${plural(days, 'day')}`
+}
+
+const total = (list) => list.reduce((s, v) => s + v.amount, 0)
+
+// addDays("2026-01-31", 30) -> "2026-03-02".
+function addDays(date, n) {
+  const [y, m, d] = date.split('-').map(Number)
+  return isoDate(new Date(y, m - 1, d + n))
+}
+
+const TERMS_DAYS = 30
+
+// Subcategories are indented under their parent with non-breaking spaces,
+// which option text keeps.
+const categoryLabel = (c) => String.fromCharCode(160).repeat(categoryDepth(c) * 4) + c.name
+
+export default function Invoices({ accounts, categories, isAdmin, onChanged }) {
+  const [invoices, setInvoices] = useState(null)
+  const [error, setError] = useState(null)
+  const [editing, setEditing] = useState(null) // an invoice, or 'new'
+  const [paying, setPaying] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(() => {
+    get('/api/invoices')
+      .then((list) => {
+        setInvoices(list)
+        setError(null)
+      })
+      .catch((err) => setError(err.message))
+  }, [])
+  useEffect(load, [load])
+
+  if (!invoices) {
+    return error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>
+  }
+
+  const open = invoices.filter((v) => !v.paid_on)
+  const paid = invoices.filter((v) => v.paid_on).sort((a, b) => b.paid_on.localeCompare(a.paid_on) || b.id - a.id)
+  const overdue = open.filter((v) => daysUntil(v.due_on) < 0)
+  const soon = open.filter((v) => daysUntil(v.due_on) >= 0 && daysUntil(v.due_on) <= TERMS_DAYS)
+  const accountName = (id) => accounts.find((a) => a.id === id)?.name
+
+  // accountsChanged: the change also added or removed a transaction.
+  const done = (accountsChanged) => {
+    setEditing(null)
+    setPaying(null)
+    load()
+    if (accountsChanged) onChanged()
+  }
+
+  const reopen = (v) => {
+    const where = accountName(v.paid_account_id) ?? 'the account'
+    if (
+      !window.confirm(
+        `Reopen this invoice? The ${formatCents(v.amount)} payment from ${v.client} will be deleted from ${where}.`,
+      )
+    )
+      return
+    setBusy(true)
+    post(`/api/invoices/${v.id}/reopen`)
+      .then(() => done(true))
+      .catch((err) => setError(err.message))
+      .finally(() => setBusy(false))
+  }
+
+  const remove = (v) => {
+    if (!window.confirm('Remove this paid invoice from the list? Its payment stays in the register.')) return
+    setBusy(true)
+    del(`/api/invoices/${v.id}`)
+      .then(() => done(false))
+      .catch((err) => setError(err.message))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <section>
+      <h1>Invoices</h1>
+      <p className="muted">
+        Money you're waiting on. Nothing here counts in balances or reports until you mark it paid.
+      </p>
+      {error && <p className="error">{error}</p>}
+
+      <dl className="totals plain">
+        <div>
+          <dt>Waiting on</dt>
+          <dd>{formatCents(total(open))}</dd>
+          <span className="muted">{plural(open.length, 'invoice')}</span>
+        </div>
+        <div>
+          <dt>Overdue</dt>
+          <dd>
+            <span className={overdue.length > 0 ? 'negative' : ''}>{formatCents(total(overdue))}</span>
+          </dd>
+          <span className="muted">{plural(overdue.length, 'invoice')}</span>
+        </div>
+        <div>
+          <dt>Due in the next {TERMS_DAYS} days</dt>
+          <dd>{formatCents(total(soon))}</dd>
+          <span className="muted">{plural(soon.length, 'invoice')}</span>
+        </div>
+      </dl>
+
+      {isAdmin && (
+        <p>
+          <button onClick={() => setEditing('new')}>Add invoice</button>
+        </p>
+      )}
+
+      <h2>Open</h2>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Due</th>
+              <th>Status</th>
+              <th>Client</th>
+              <th>Invoice</th>
+              <th>Sent</th>
+              <th className="num">Amount</th>
+              {isAdmin && <th />}
+            </tr>
+          </thead>
+          <tbody>
+            {open.map((v) => (
+              <tr key={v.id}>
+                <td className="nowrap">{v.due_on}</td>
+                <td className={`nowrap ${daysUntil(v.due_on) < 0 ? 'negative' : ''}`}>{dueLabel(v)}</td>
+                <td>
+                  {v.client}
+                  {v.memo && <div className="tags">{v.memo}</div>}
+                </td>
+                <td>{v.number}</td>
+                <td className="nowrap">{v.issued_on}</td>
+                <td className="num">{formatCents(v.amount)}</td>
+                {isAdmin && (
+                  <td className="nowrap">
+                    <div className="actions-cell">
+                      <button className="link" onClick={() => setPaying(v)}>
+                        Mark paid
+                      </button>
+                      <button className="link" onClick={() => setEditing(v)}>
+                        Edit
+                      </button>
+                    </div>
+                  </td>
+                )}
+              </tr>
+            ))}
+            {open.length === 0 && (
+              <tr>
+                <td colSpan={isAdmin ? 7 : 6} className="muted center">
+                  No open invoices.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {paid.length > 0 && (
+        <>
+          <h2>Paid</h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Paid</th>
+                  <th>Client</th>
+                  <th>Invoice</th>
+                  <th>Into</th>
+                  <th className="num">Amount</th>
+                  {isAdmin && <th />}
+                </tr>
+              </thead>
+              <tbody>
+                {paid.map((v) => (
+                  <tr key={v.id}>
+                    <td className="nowrap">{v.paid_on}</td>
+                    <td>{v.client}</td>
+                    <td>{v.number}</td>
+                    <td>
+                      <a href={`#/account/${v.paid_account_id}`}>{accountName(v.paid_account_id)}</a>
+                    </td>
+                    <td className="num">{formatCents(v.amount)}</td>
+                    {isAdmin && (
+                      <td className="nowrap">
+                        <div className="actions-cell">
+                          <button className="link" onClick={() => reopen(v)} disabled={busy}>
+                            Reopen
+                          </button>
+                          <button className="link danger" onClick={() => remove(v)} disabled={busy}>
+                            Remove
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {editing !== null && (
+        <InvoiceForm
+          invoice={editing === 'new' ? null : editing}
+          invoices={invoices}
+          categories={categories}
+          onClose={() => setEditing(null)}
+          onSaved={() => done(false)}
+        />
+      )}
+      {paying && (
+        <PayForm
+          invoice={paying}
+          accounts={accounts}
+          lastAccountId={paid[0]?.paid_account_id}
+          onClose={() => setPaying(null)}
+          onSaved={() => done(true)}
+        />
+      )}
+    </section>
+  )
+}
+
+function InvoiceForm({ invoice, invoices, categories, onClose, onSaved }) {
+  const [form, setForm] = useState(() => {
+    if (invoice) {
+      return {
+        client: invoice.client,
+        number: invoice.number,
+        issued_on: invoice.issued_on,
+        due_on: invoice.due_on,
+        amount: centsToInput(invoice.amount),
+        category_id: invoice.category_id ?? '',
+        memo: invoice.memo,
+      }
+    }
+    // Start with the category used last.
+    const latest = invoices.reduce((a, v) => (!a || v.id > a.id ? v : a), null)
+    return {
+      client: '',
+      number: '',
+      issued_on: today(),
+      due_on: addDays(today(), TERMS_DAYS),
+      amount: '',
+      category_id: latest?.category_id ?? '',
+      memo: '',
+    }
+  })
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const set = (field) => (e) => setForm({ ...form, [field]: e.target.value })
+
+  // Moving the invoice date keeps the same number of days to pay.
+  const setIssued = (e) => {
+    const issued = e.target.value
+    const terms = Math.round((Date.parse(form.due_on) - Date.parse(form.issued_on)) / 86400000)
+    const keep = issued && Number.isFinite(terms) && terms >= 0
+    setForm({ ...form, issued_on: issued, due_on: keep ? addDays(issued, terms) : form.due_on })
+  }
+
+  const run = (promise) => {
+    setBusy(true)
+    promise
+      .then(onSaved)
+      .catch((err) => setError(err.message))
+      .finally(() => setBusy(false))
+  }
+
+  const save = (e) => {
+    e.preventDefault()
+    const amount = parseAmount(form.amount)
+    if (amount === null || amount <= 0) {
+      setError('Enter an amount greater than zero.')
+      return
+    }
+    const body = { ...form, amount, category_id: form.category_id ? Number(form.category_id) : null }
+    run(invoice ? put(`/api/invoices/${invoice.id}`, body) : post('/api/invoices', body))
+  }
+
+  const clients = [...new Set(invoices.map((v) => v.client))].sort((a, b) => a.localeCompare(b))
+  const income = categories.filter((c) => c.kind === 'income' && (!c.hidden || c.id === invoice?.category_id))
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={save}>
+        <h2>{invoice ? 'Edit invoice' : 'New invoice'}</h2>
+        <fieldset disabled={busy}>
+          <div className="row">
+            <label className="grow">
+              Client
+              <input value={form.client} onChange={set('client')} list="invoice-clients" maxLength={200} autoFocus required />
+              <datalist id="invoice-clients">
+                {clients.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </label>
+            <label>
+              Invoice number
+              <input value={form.number} onChange={set('number')} maxLength={50} />
+            </label>
+          </div>
+          <div className="row">
+            <label>
+              Sent
+              <input type="date" value={form.issued_on} onChange={setIssued} required />
+            </label>
+            <label>
+              Due
+              <input type="date" value={form.due_on} min={form.issued_on} onChange={set('due_on')} required />
+            </label>
+            <label>
+              Amount
+              <input value={form.amount} onChange={set('amount')} inputMode="decimal" placeholder="0.00" required />
+            </label>
+          </div>
+          <label>
+            Income category
+            <select value={form.category_id} onChange={set('category_id')}>
+              <option value="">Uncategorized</option>
+              {income.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {categoryLabel(c)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Memo
+            <input value={form.memo} onChange={set('memo')} maxLength={500} />
+          </label>
+        </fieldset>
+        {error && <p className="error">{error}</p>}
+        <div className="actions">
+          <button type="submit" disabled={busy}>
+            Save
+          </button>
+          <button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </button>
+          {invoice && (
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('Delete this invoice? This cannot be undone (it stays in the audit log).')) {
+                  run(del(`/api/invoices/${invoice.id}`))
+                }
+              }}
+            >
+              Delete
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function PayForm({ invoice, accounts, lastAccountId, onClose, onSaved }) {
+  const choices = accounts.filter((a) => !a.closed)
+  const initial =
+    choices.find((a) => a.id === lastAccountId) ?? choices.find((a) => a.type === 'checking') ?? choices[0]
+  const [date, setDate] = useState(today())
+  const [accountId, setAccountId] = useState(initial?.id ?? '')
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  const save = (e) => {
+    e.preventDefault()
+    setBusy(true)
+    post(`/api/invoices/${invoice.id}/pay`, { date, account_id: Number(accountId) })
+      .then(onSaved)
+      .catch((err) => setError(err.message))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={save}>
+        <h2>Mark paid</h2>
+        <p>
+          {invoice.client}
+          {invoice.number && `, invoice ${invoice.number}`}: <strong>{formatCents(invoice.amount)}</strong>
+        </p>
+        <fieldset disabled={busy}>
+          <div className="row">
+            <label>
+              Date received
+              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+            </label>
+            <label className="grow">
+              Deposit into
+              <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required>
+                {choices.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </fieldset>
+        <p className="muted">
+          This adds the deposit to that account. If the payment is already in the register (for example from an import),
+          delete the invoice instead so it isn't counted twice.
+        </p>
+        {choices.length === 0 && <p className="hint">Add an account first.</p>}
+        {error && <p className="error">{error}</p>}
+        <div className="actions">
+          <button type="submit" disabled={busy || choices.length === 0 || date === ''}>
+            Record payment
+          </button>
+          <button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+// OpenInvoicesNote is the Overview's one-line reminder; it shows nothing
+// when there are no open invoices.
+export function OpenInvoicesNote() {
+  const { data } = useGet('/api/invoices')
+  const open = data?.filter((v) => !v.paid_on) ?? []
+  if (open.length === 0) return null
+  const overdue = open.filter((v) => daysUntil(v.due_on) < 0)
+  return (
+    <p className="hint">
+      <a href="#/invoices">{plural(open.length, 'open invoice')}</a>: {formatCents(total(open))} waiting
+      {overdue.length > 0 && (
+        <span className="negative">
+          , {formatCents(total(overdue))} overdue ({overdue.length})
+        </span>
+      )}
+      .
+    </p>
+  )
+}

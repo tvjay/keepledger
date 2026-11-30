@@ -62,6 +62,13 @@ func (s *Server) routes() []route {
 		{"PUT", "/api/postings/{id}/status", adminOnly, s.setPostingStatus},
 		{"GET", "/api/tags", loggedIn, s.listTags},
 
+		{"GET", "/api/invoices", loggedIn, s.listInvoices},
+		{"POST", "/api/invoices", adminOnly, s.createInvoice},
+		{"PUT", "/api/invoices/{id}", adminOnly, s.updateInvoice},
+		{"DELETE", "/api/invoices/{id}", adminOnly, s.deleteInvoice},
+		{"POST", "/api/invoices/{id}/pay", adminOnly, s.payInvoice},
+		{"POST", "/api/invoices/{id}/reopen", adminOnly, s.reopenInvoice},
+
 		{"GET", "/api/reports/balances", loggedIn, s.balancesReport},
 		{"GET", "/api/reports/categories", loggedIn, s.categoriesReport},
 		{"GET", "/api/reports/trends", loggedIn, s.trendsReport},
@@ -367,6 +374,64 @@ func (s *Server) setPostingStatus(w http.ResponseWriter, r *http.Request, u *aut
 
 func (s *Server) listTags(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
 	return s.ledger.Tags(r.Context())
+}
+
+// --- Invoices ---
+
+func (s *Server) listInvoices(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	return s.ledger.Invoices(r.Context())
+}
+
+func (s *Server) createInvoice(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	var v ledger.Invoice
+	if err := decode(r, &v); err != nil {
+		return nil, err
+	}
+	return s.ledger.CreateInvoice(r.Context(), u.Actor(), v)
+}
+
+func (s *Server) updateInvoice(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	var v ledger.Invoice
+	if err := decode(r, &v); err != nil {
+		return nil, err
+	}
+	v.ID = id
+	return s.ledger.UpdateInvoice(r.Context(), u.Actor(), v)
+}
+
+func (s *Server) deleteInvoice(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	return nil, s.ledger.DeleteInvoice(r.Context(), u.Actor(), id)
+}
+
+func (s *Server) payInvoice(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	var req struct {
+		Date      string `json:"date"`
+		AccountID int64  `json:"account_id"`
+	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
+	return s.ledger.PayInvoice(r.Context(), u.Actor(), id, req.Date, req.AccountID)
+}
+
+func (s *Server) reopenInvoice(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	return s.ledger.ReopenInvoice(r.Context(), u.Actor(), id)
 }
 
 // --- Reports ---

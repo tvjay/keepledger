@@ -9,6 +9,7 @@ import Register from './pages/Register.jsx'
 import Reconcile from './pages/Reconcile.jsx'
 import AccountForm from './pages/AccountForm.jsx'
 import Categories from './pages/Categories.jsx'
+import Invoices, { OpenInvoicesNote } from './pages/Invoices.jsx'
 import Reports, { IncomeExpense } from './pages/Reports.jsx'
 import Settings from './pages/Settings.jsx'
 import './App.css'
@@ -110,6 +111,8 @@ function Shell({ user, onUserChanged, onLogout }) {
         onChanged={reload}
       />
     )
+  } else if (page === 'invoices') {
+    main = <Invoices accounts={accounts} categories={categories} isAdmin={isAdmin} onChanged={reload} />
   } else if (page === 'categories') {
     main = <Categories categories={categories} isAdmin={isAdmin} onChanged={reload} />
   } else if (page === 'reports') {
@@ -134,6 +137,7 @@ function Shell({ user, onUserChanged, onLogout }) {
         <nav>
           {[
             ['', 'Overview'],
+            ['invoices', 'Invoices'],
             ['reports', 'Reports'],
             ['categories', 'Categories'],
             ['settings', 'Settings'],
@@ -250,6 +254,7 @@ function Overview({ accounts, isAdmin }) {
           )}
         </p>
       )}
+      <OpenInvoicesNote />
       <IncomeExpense title="Income vs. expenses" initialPeriod="This month" showSpending />
     </section>
   )

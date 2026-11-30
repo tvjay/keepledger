@@ -314,6 +314,15 @@ func (s *Store) DeleteTransaction(ctx context.Context, actor audit.Actor, id int
 		return err
 	}
 	defer tx.Rollback()
+	if err := deleteTransaction(ctx, tx, actor, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// deleteTransaction removes a transaction inside tx, recording it in the
+// audit log.
+func deleteTransaction(ctx context.Context, tx *sql.Tx, actor audit.Actor, id int64) error {
 	before, err := getTransaction(ctx, tx, id)
 	if err != nil {
 		return err
@@ -326,10 +335,7 @@ func (s *Store) DeleteTransaction(ctx context.Context, actor audit.Actor, id int
 	if _, err := tx.ExecContext(ctx, `DELETE FROM transactions WHERE id = ?`, id); err != nil {
 		return err
 	}
-	if err := audit.Record(ctx, tx, actor, "delete", "transaction", id, before, nil); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return audit.Record(ctx, tx, actor, "delete", "transaction", id, before, nil)
 }
 
 var errReconciledLocked = &InputError{Msg: "this transaction is reconciled, so it can't be deleted and its amount, " +

@@ -388,6 +388,37 @@ func TestChangeOwnUsername(t *testing.T) {
 	e.login("jay")
 }
 
+func TestInvoiceAPI(t *testing.T) {
+	e := newEnv(t)
+	cookie := e.setupAdmin()
+	rec := e.do("POST", "/api/accounts", cookie, map[string]any{"name": "Checking", "type": "checking"})
+	var acct struct{ ID int64 }
+	json.NewDecoder(rec.Body).Decode(&acct)
+
+	// The same fields the web form sends.
+	rec = e.do("POST", "/api/invoices", cookie, map[string]any{
+		"number": "17", "client": "Acme", "issued_on": "2026-01-01", "due_on": "2026-01-31",
+		"amount": 50000, "category_id": nil, "memo": "",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create invoice: %d %s", rec.Code, rec.Body)
+	}
+	rec = e.do("POST", "/api/invoices/1/pay", cookie, map[string]any{"date": "2026-02-02", "account_id": acct.ID})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"paid_on":"2026-02-02"`) {
+		t.Fatalf("pay: %d %s", rec.Code, rec.Body)
+	}
+	rec = e.do("POST", "/api/invoices/1/reopen", cookie, map[string]any{})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"paid_on":null`) {
+		t.Fatalf("reopen: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.do("DELETE", "/api/invoices/1", cookie, map[string]any{}); rec.Code >= 300 {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.do("GET", "/api/invoices", cookie, nil); strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Errorf("after delete: %s", rec.Body)
+	}
+}
+
 func TestClearAll(t *testing.T) {
 	e := newEnv(t)
 	cookie := e.setupAdmin()
@@ -445,7 +476,7 @@ func TestClearAll(t *testing.T) {
 		t.Errorf("backup %q: %v", res.Backup, err)
 	}
 
-	for _, path := range []string{"/api/accounts", "/api/categories", "/api/tags"} {
+	for _, path := range []string{"/api/accounts", "/api/categories", "/api/tags", "/api/invoices"} {
 		if rec := e.do("GET", path, cookie, nil); strings.TrimSpace(rec.Body.String()) != "[]" {
 			t.Errorf("%s after clear: %s", path, rec.Body)
 		}

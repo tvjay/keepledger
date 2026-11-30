@@ -12,6 +12,7 @@ Working now:
 - Income and expense categories, nested ("Auto:Fuel")
 - Balances as of any date, and income and expenses by category
 - Reconciliation against statements
+- Invoices you are waiting on, with due dates and overdue amounts; marking one paid records the deposit
 - Import from Quicken (QIF), with a preview and undo
 - Admin and read-only users, with an audit log of every change
 - Nightly backups, a backup before upgrades that change the database, and restore, all from the web UI
@@ -82,7 +83,7 @@ sudo keepledgerd --reset-password <name>
 | Path | Contents |
 |---|---|
 | `cmd/keepledgerd` | Web server |
-| `internal/ledger` | Double-entry ledger: accounts, categories, transactions, reports |
+| `internal/ledger` | Double-entry ledger: accounts, categories, transactions, invoices, reports |
 | `internal/auth`, `internal/audit` | Users, sessions, roles, audit log |
 | `internal/db`, `internal/backup`, `internal/maint` | SQLite, migrations, backups, restore, nightly backups and the database check |
 | `internal/server` | JSON API and role enforcement |
