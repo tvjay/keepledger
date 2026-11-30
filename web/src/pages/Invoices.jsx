@@ -70,12 +70,10 @@ export default function Invoices({ accounts, categories, isAdmin, onChanged }) {
 
   const reopen = (v) => {
     const where = accountName(v.paid_account_id) ?? 'the account'
-    if (
-      !window.confirm(
-        `Reopen this invoice? The ${formatCents(v.amount)} payment from ${v.client} will be deleted from ${where}.`,
-      )
-    )
-      return
+    const what = v.payment_linked
+      ? `The linked deposit stays in ${where}.`
+      : `The ${formatCents(v.amount)} payment from ${v.client} will be deleted from ${where}.`
+    if (!window.confirm(`Reopen this invoice? ${what}`)) return
     setBusy(true)
     post(`/api/invoices/${v.id}/reopen`)
       .then(() => done(true))
@@ -235,6 +233,7 @@ export default function Invoices({ accounts, categories, isAdmin, onChanged }) {
         <PayForm
           invoice={paying}
           accounts={accounts}
+          categories={categories}
           lastAccountId={paid[0]?.paid_account_id}
           onClose={() => setPaying(null)}
           onSaved={() => done(true)}
@@ -381,22 +380,44 @@ function InvoiceForm({ invoice, invoices, categories, onClose, onSaved }) {
   )
 }
 
-function PayForm({ invoice, accounts, lastAccountId, onClose, onSaved }) {
+// PayForm marks an invoice paid, either by recording the deposit or by
+// linking one already in a register, so the money isn't counted twice.
+function PayForm({ invoice, accounts, categories, lastAccountId, onClose, onSaved }) {
   const choices = accounts.filter((a) => !a.closed)
   const initial =
     choices.find((a) => a.id === lastAccountId) ?? choices.find((a) => a.type === 'checking') ?? choices[0]
+  const { data: found, error: findError } = useGet(`/api/invoices/${invoice.id}/candidates`)
+  // 'new', a transaction ID, or null until chosen. With no matching
+  // deposit, recording a new one is the only choice.
+  const [picked, setPicked] = useState(null)
+  const choice = picked ?? (found?.length === 0 || findError ? 'new' : null)
   const [date, setDate] = useState(today())
   const [accountId, setAccountId] = useState(initial?.id ?? '')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
+  const ready = choice === 'new' ? choices.length > 0 && date !== '' : choice !== null
+
   const save = (e) => {
     e.preventDefault()
+    if (!ready) return
     setBusy(true)
-    post(`/api/invoices/${invoice.id}/pay`, { date, account_id: Number(accountId) })
-      .then(onSaved)
+    const request =
+      choice === 'new'
+        ? post(`/api/invoices/${invoice.id}/pay`, { date, account_id: Number(accountId) })
+        : post(`/api/invoices/${invoice.id}/link`, { transaction_id: choice })
+    request
+      .then(() => onSaved())
       .catch((err) => setError(err.message))
       .finally(() => setBusy(false))
+  }
+
+  const describe = (c) => {
+    const account = accounts.find((a) => a.id === c.account_id)?.name
+    const category = c.split
+      ? 'Split'
+      : (categories.find((x) => x.id === c.category_id)?.full_name ?? 'Uncategorized')
+    return [c.payee || '(no payee)', account, category, c.memo].filter(Boolean).join(' · ')
   }
 
   return (
@@ -407,33 +428,64 @@ function PayForm({ invoice, accounts, lastAccountId, onClose, onSaved }) {
           {invoice.client}
           {invoice.number && `, invoice ${invoice.number}`}: <strong>{formatCents(invoice.amount)}</strong>
         </p>
+        {!found && !findError && <p className="muted">Looking for a matching deposit…</p>}
+        {findError && <p className="error">Couldn't look for matching deposits: {findError}</p>}
         <fieldset disabled={busy}>
-          <div className="row">
-            <label>
-              Date received
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-            </label>
-            <label className="grow">
-              Deposit into
-              <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required>
-                {choices.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
+          {found?.length > 0 && (
+            <>
+              <p>
+                {found.length === 1 ? 'A deposit' : 'Deposits'} of this amount {found.length === 1 ? 'is' : 'are'}{' '}
+                already recorded. Is one of them this payment?
+              </p>
+              <div className="choices">
+                {found.map((c) => (
+                  <label key={c.transaction_id} className="check">
+                    <input
+                      type="radio"
+                      name="payment"
+                      checked={choice === c.transaction_id}
+                      onChange={() => setPicked(c.transaction_id)}
+                    />
+                    <span>
+                      <strong>{c.date}</strong> {describe(c)}
+                    </span>
+                  </label>
                 ))}
-              </select>
-            </label>
-          </div>
+              </div>
+              <label className="check">
+                <input type="radio" name="payment" checked={choice === 'new'} onChange={() => setPicked('new')} />
+                <span>None of these: record a new deposit</span>
+              </label>
+            </>
+          )}
+          {choice === 'new' && (
+            <div className="row">
+              <label>
+                Date received
+                <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+              </label>
+              <label className="grow">
+                Deposit into
+                <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required>
+                  {choices.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
         </fieldset>
-        <p className="muted">
-          This adds the deposit to that account. If the payment is already in the register (for example from an import),
-          delete the invoice instead so it isn't counted twice.
-        </p>
-        {choices.length === 0 && <p className="hint">Add an account first.</p>}
+        {choice === 'new' && <p className="muted">This adds the deposit to that account.</p>}
+        {choice !== null && choice !== 'new' && (
+          <p className="muted">The deposit stays as it is, including its category.</p>
+        )}
+        {choice === 'new' && choices.length === 0 && <p className="hint">Add an account first.</p>}
         {error && <p className="error">{error}</p>}
         <div className="actions">
-          <button type="submit" disabled={busy || choices.length === 0 || date === ''}>
-            Record payment
+          <button type="submit" disabled={busy || !ready}>
+            {choice !== null && choice !== 'new' ? 'Link deposit' : 'Record payment'}
           </button>
           <button type="button" className="secondary" onClick={onClose}>
             Cancel

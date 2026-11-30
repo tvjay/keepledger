@@ -12,7 +12,7 @@ Working now:
 - Income and expense categories, nested ("Auto:Fuel")
 - Balances as of any date, and income and expenses by category
 - Reconciliation against statements
-- Invoices you are waiting on, with due dates and overdue amounts; marking one paid records the deposit
+- Invoices you are waiting on, with due dates and overdue amounts; marking one paid records the deposit or links one already there
 - Import from Quicken (QIF), with a preview and undo
 - Admin and read-only users, with an audit log of every change
 - Nightly backups, a backup before upgrades that change the database, and restore, all from the web UI

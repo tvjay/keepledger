@@ -68,6 +68,8 @@ func (s *Server) routes() []route {
 		{"DELETE", "/api/invoices/{id}", adminOnly, s.deleteInvoice},
 		{"POST", "/api/invoices/{id}/pay", adminOnly, s.payInvoice},
 		{"POST", "/api/invoices/{id}/reopen", adminOnly, s.reopenInvoice},
+		{"GET", "/api/invoices/{id}/candidates", loggedIn, s.paymentCandidates},
+		{"POST", "/api/invoices/{id}/link", adminOnly, s.linkPayment},
 
 		{"GET", "/api/reports/balances", loggedIn, s.balancesReport},
 		{"GET", "/api/reports/categories", loggedIn, s.categoriesReport},
@@ -432,6 +434,28 @@ func (s *Server) reopenInvoice(w http.ResponseWriter, r *http.Request, u *auth.U
 		return nil, err
 	}
 	return s.ledger.ReopenInvoice(r.Context(), u.Actor(), id)
+}
+
+func (s *Server) paymentCandidates(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	return s.ledger.PaymentCandidates(r.Context(), id)
+}
+
+func (s *Server) linkPayment(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	var req struct {
+		TransactionID int64 `json:"transaction_id"`
+	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
+	return s.ledger.LinkPayment(r.Context(), u.Actor(), id, req.TransactionID)
 }
 
 // --- Reports ---

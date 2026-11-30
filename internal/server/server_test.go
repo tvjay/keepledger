@@ -411,6 +411,19 @@ func TestInvoiceAPI(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"paid_on":null`) {
 		t.Fatalf("reopen: %d %s", rec.Code, rec.Body)
 	}
+	rec = e.do("POST", "/api/transactions", cookie, map[string]any{
+		"date":     "2026-02-03",
+		"postings": []map[string]any{{"account_id": acct.ID, "amount": 50000}, {"amount": -50000}},
+	})
+	var deposit struct{ ID int64 }
+	json.NewDecoder(rec.Body).Decode(&deposit)
+	if rec := e.do("GET", "/api/invoices/1/candidates", cookie, nil); !strings.Contains(rec.Body.String(), `"date":"2026-02-03"`) {
+		t.Fatalf("candidates: %d %s", rec.Code, rec.Body)
+	}
+	rec = e.do("POST", "/api/invoices/1/link", cookie, map[string]any{"transaction_id": deposit.ID})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"payment_linked":true`) {
+		t.Fatalf("link: %d %s", rec.Code, rec.Body)
+	}
 	if rec := e.do("DELETE", "/api/invoices/1", cookie, map[string]any{}); rec.Code >= 300 {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
 	}

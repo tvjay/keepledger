@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/tvjay/keepledger/internal/audit"
 )
@@ -30,13 +31,17 @@ type Invoice struct {
 	PaymentTransactionID *int64  `json:"payment_transaction_id"`
 	PaidOn               *string `json:"paid_on"`
 	PaidAccountID        *int64  `json:"paid_account_id"`
+	// PaymentLinked: the payment was already recorded and then linked to
+	// this invoice, rather than made by marking it paid.
+	PaymentLinked bool `json:"payment_linked"`
 }
 
 const invoiceSelect = `
 	SELECT i.id, i.number, i.client, i.issued_on, i.due_on, i.amount, i.category_id, i.memo,
 	       i.payment_transaction_id, t.date,
 	       (SELECT p.account_id FROM postings p
-	        WHERE p.transaction_id = t.id AND p.account_id IS NOT NULL ORDER BY p.id LIMIT 1)
+	        WHERE p.transaction_id = t.id AND p.account_id IS NOT NULL ORDER BY p.id LIMIT 1),
+	       i.payment_transaction_id IS NOT NULL AND i.payment_linked
 	FROM invoices i LEFT JOIN transactions t ON t.id = i.payment_transaction_id`
 
 func scanInvoice(row interface{ Scan(...any) error }) (Invoice, error) {
@@ -44,7 +49,7 @@ func scanInvoice(row interface{ Scan(...any) error }) (Invoice, error) {
 	var cat, txn, acct sql.NullInt64
 	var paid sql.NullString
 	if err := row.Scan(&v.ID, &v.Number, &v.Client, &v.IssuedOn, &v.DueOn, &v.Amount, &cat, &v.Memo,
-		&txn, &paid, &acct); err != nil {
+		&txn, &paid, &acct, &v.PaymentLinked); err != nil {
 		return Invoice{}, err
 	}
 	v.CategoryID, v.PaymentTransactionID, v.PaidAccountID = ptrID(cat), ptrID(txn), ptrID(acct)
@@ -249,11 +254,97 @@ func (s *Store) PayInvoice(ctx context.Context, actor audit.Actor, id int64, dat
 	if err != nil {
 		return Invoice{}, err
 	}
-	return finishInvoiceChange(ctx, tx, actor, "pay", before, &payment.ID)
+	return finishInvoiceChange(ctx, tx, actor, "pay", before, &payment.ID, false)
 }
 
-// ReopenInvoice undoes a payment: it deletes the payment transaction (not
-// allowed once that is reconciled) and leaves the invoice open.
+// PaymentCandidate is a recorded deposit that could be an invoice's
+// payment.
+type PaymentCandidate struct {
+	TransactionID int64  `json:"transaction_id"`
+	Date          string `json:"date"`
+	Payee         string `json:"payee"`
+	Memo          string `json:"memo"`
+	AccountID     int64  `json:"account_id"`
+	// CategoryID is the deposit's category; nil when it is uncategorized
+	// or split.
+	CategoryID *int64 `json:"category_id"`
+	Split      bool   `json:"split"`
+}
+
+// paymentCandidates returns the deposits that can be linked to v: exactly
+// its amount into one account (so not a transfer), dated on or after the
+// day it was sent, and not another invoice's payment. Earliest first.
+func paymentCandidates(ctx context.Context, q queryer, v Invoice) ([]PaymentCandidate, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT t.id, t.date, t.payee, t.memo, p.account_id,
+		       (SELECT c.category_id FROM postings c WHERE c.transaction_id = t.id AND c.account_id IS NULL LIMIT 1),
+		       (SELECT count(*) FROM postings c WHERE c.transaction_id = t.id) > 2
+		FROM transactions t JOIN postings p ON p.transaction_id = t.id AND p.account_id IS NOT NULL
+		WHERE p.amount = ? AND t.date >= ? AND t.kind = 'normal'
+		  AND (SELECT count(*) FROM postings a WHERE a.transaction_id = t.id AND a.account_id IS NOT NULL) = 1
+		  AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.payment_transaction_id = t.id)
+		ORDER BY t.date, t.id`, v.Amount, v.IssuedOn)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PaymentCandidate{}
+	for rows.Next() {
+		var c PaymentCandidate
+		var cat sql.NullInt64
+		if err := rows.Scan(&c.TransactionID, &c.Date, &c.Payee, &c.Memo, &c.AccountID, &cat, &c.Split); err != nil {
+			return nil, err
+		}
+		if !c.Split {
+			c.CategoryID = ptrID(cat)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// PaymentCandidates lists the recorded deposits that could be an open
+// invoice's payment.
+func (s *Store) PaymentCandidates(ctx context.Context, id int64) ([]PaymentCandidate, error) {
+	v, err := getInvoice(ctx, s.db, id)
+	if err != nil {
+		return nil, err
+	}
+	if v.PaymentTransactionID != nil {
+		return []PaymentCandidate{}, nil
+	}
+	return paymentCandidates(ctx, s.db, v)
+}
+
+// LinkPayment marks an open invoice paid by a deposit already recorded,
+// which is left as it is.
+func (s *Store) LinkPayment(ctx context.Context, actor audit.Actor, id, transactionID int64) (Invoice, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Invoice{}, err
+	}
+	defer tx.Rollback()
+	before, err := getInvoice(ctx, tx, id)
+	if err != nil {
+		return Invoice{}, err
+	}
+	if before.PaymentTransactionID != nil {
+		return Invoice{}, inputErr("this invoice is already paid")
+	}
+	candidates, err := paymentCandidates(ctx, tx, before)
+	if err != nil {
+		return Invoice{}, err
+	}
+	if !slices.ContainsFunc(candidates, func(c PaymentCandidate) bool { return c.TransactionID == transactionID }) {
+		return Invoice{}, inputErr("that transaction can't be this invoice's payment: it must be a deposit of the " +
+			"same amount, dated on or after the invoice, not a transfer and not linked to another invoice")
+	}
+	return finishInvoiceChange(ctx, tx, actor, "link", before, &transactionID, true)
+}
+
+// ReopenInvoice leaves a paid invoice open again. A deposit made by
+// marking it paid is deleted (not allowed once that is reconciled); a
+// linked one is only unlinked.
 func (s *Store) ReopenInvoice(ctx context.Context, actor audit.Actor, id int64) (Invoice, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -267,19 +358,20 @@ func (s *Store) ReopenInvoice(ctx context.Context, actor audit.Actor, id int64) 
 	if before.PaymentTransactionID == nil {
 		return Invoice{}, inputErr("this invoice isn't paid")
 	}
-	// Deleting the transaction clears the invoice's link to it.
-	if err := deleteTransaction(ctx, tx, actor, *before.PaymentTransactionID); err != nil {
-		return Invoice{}, err
+	if !before.PaymentLinked {
+		if err := deleteTransaction(ctx, tx, actor, *before.PaymentTransactionID); err != nil {
+			return Invoice{}, err
+		}
 	}
-	return finishInvoiceChange(ctx, tx, actor, "reopen", before, nil)
+	return finishInvoiceChange(ctx, tx, actor, "reopen", before, nil, false)
 }
 
-// finishInvoiceChange links the invoice to payment (nil: open), records
-// the change and commits.
-func finishInvoiceChange(ctx context.Context, tx *sql.Tx, actor audit.Actor, action string, before Invoice, payment *int64) (Invoice, error) {
+// finishInvoiceChange sets the invoice's payment (nil: open), records the
+// change and commits.
+func finishInvoiceChange(ctx context.Context, tx *sql.Tx, actor audit.Actor, action string, before Invoice, payment *int64, linked bool) (Invoice, error) {
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE invoices SET payment_transaction_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`,
-		nullableID(payment), before.ID); err != nil {
+		`UPDATE invoices SET payment_transaction_id = ?, payment_linked = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`,
+		nullableID(payment), linked, before.ID); err != nil {
 		return Invoice{}, err
 	}
 	after, err := getInvoice(ctx, tx, before.ID)

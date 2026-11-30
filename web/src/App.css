@@ -555,6 +555,17 @@ label.check {
   color: var(--fg);
 }
 
+/* A list of radio choices, scrolling when long. */
+.choices {
+  max-height: 15rem;
+  overflow-y: auto;
+}
+
+input[type='radio'] {
+  flex: none;
+  accent-color: var(--accent);
+}
+
 input[type='checkbox'] {
   width: 1rem;
   height: 1rem;
@@ -577,7 +588,7 @@ input[type='checkbox'] {
   width: 6rem;
 }
 
-input:not([type='checkbox']),
+input:not([type='checkbox'], [type='radio']),
 select,
 textarea {
   font: inherit;
@@ -594,7 +605,7 @@ textarea {
     box-shadow 0.15s;
 }
 
-input:not([type='checkbox']):focus,
+input:not([type='checkbox'], [type='radio']):focus,
 select:focus,
 textarea:focus {
   outline: none;
