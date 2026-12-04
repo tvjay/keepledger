@@ -196,7 +196,9 @@ func (s *Store) CreateCategory(ctx context.Context, actor audit.Actor, c Categor
 }
 
 // UpdateCategory renames, moves, or changes a category. Changing a
-// top-level category's kind also changes its subcategories.
+// top-level category's kind also changes its subcategories. Making it tax
+// deductible marks the transactions already in it; unmaking it leaves them,
+// as some may have been marked by hand.
 func (s *Store) UpdateCategory(ctx context.Context, actor audit.Actor, c Category) (Category, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -227,6 +229,11 @@ func (s *Store) UpdateCategory(ctx context.Context, actor audit.Actor, c Categor
 	after, err := getCategory(ctx, tx, c.ID)
 	if err != nil {
 		return Category{}, err
+	}
+	if after.TaxDeductible && !before.TaxDeductible {
+		if err := markDeductible(ctx, tx, actor, c.ID); err != nil {
+			return Category{}, err
+		}
 	}
 	if err := audit.Record(ctx, tx, actor, "update", "category", c.ID, before, after); err != nil {
 		return Category{}, err
@@ -297,6 +304,45 @@ func (s *Store) DeleteCategory(ctx context.Context, actor audit.Actor, id int64)
 		}
 	}
 	return len(branch) - 1, tx.Commit()
+}
+
+// markDeductible marks every transaction with a line in the category as tax
+// deductible.
+func markDeductible(ctx context.Context, tx *sql.Tx, actor audit.Actor, categoryID int64) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id FROM transactions WHERE tax_deductible = 0
+		AND id IN (SELECT transaction_id FROM postings WHERE category_id = ?) ORDER BY id`, categoryID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		before, err := getTransaction(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE transactions SET tax_deductible = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`, id); err != nil {
+			return err
+		}
+		after := before
+		after.TaxDeductible = true
+		if err := audit.Record(ctx, tx, actor, "update", "transaction", id, before, after); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func categoryExists(ctx context.Context, q queryer, id int64) error {

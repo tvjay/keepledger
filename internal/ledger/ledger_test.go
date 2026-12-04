@@ -437,6 +437,32 @@ func TestCategoryTaxDeductible(t *testing.T) {
 	}
 }
 
+func TestCategoryTaxDeductibleMarksExisting(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	chk := mustAccount(t, s, "Checking", "checking", 0)
+	charity := mustCategory(t, s, "Charity", KindExpense, nil)
+	gift, err := s.CreateTransaction(ctx, actor, Transaction{
+		Date: "2026-03-01", Payee: "Food Bank",
+		Postings: []Posting{{AccountID: &chk.ID, Amount: -10000}, {CategoryID: &charity.ID, Amount: 10000}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked := func(deductible, want bool) {
+		t.Helper()
+		charity.TaxDeductible = deductible
+		if charity, err = s.UpdateCategory(ctx, actor, charity); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s.Transaction(ctx, gift.ID); got.TaxDeductible != want {
+			t.Errorf("category deductible %v: transaction marked %v, want %v", deductible, got.TaxDeductible, want)
+		}
+	}
+	marked(true, true)
+	marked(false, true) // turning it off leaves marks
+}
+
 func TestTrends(t *testing.T) {
 	s, _ := newStore(t)
 	ctx := context.Background()
