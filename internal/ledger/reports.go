@@ -25,6 +25,9 @@ type RegisterRow struct {
 	Balance       int64    `json:"balance"`
 	Counterpart   string   `json:"counterpart"` // category, "[Other account]", or "--Split--"
 	Tags          []string `json:"tags"`
+	// Categorizable lines can have their category set several at a time
+	// (see SetCategory).
+	Categorizable bool `json:"categorizable"`
 }
 
 // Register is an account with its postings, oldest first.
@@ -133,6 +136,7 @@ func (s *Store) Register(ctx context.Context, accountID int64) (Register, error)
 			Balance:       balance,
 			Tags:          tags[l.txnID],
 		}
+		row.Categorizable = l.kind == KindNormal && len(others) == 1 && !others[0].account.Valid
 		if row.Tags == nil {
 			row.Tags = []string{}
 		}

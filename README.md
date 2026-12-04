@@ -12,15 +12,15 @@ Working now:
 - Income and expense categories, nested ("Auto:Fuel")
 - Balances as of any date, and income and expenses by category
 - Reconciliation against statements
-- Invoices you are waiting on, with due dates and overdue amounts; marking one paid records the deposit or links one already there
+- Invoices you are waiting on, with due dates and overdue amounts; marking one paid records the deposit or links one already there. Each user can hide the page under Settings → Preferences
 - Import from Quicken (QIF), with a preview and undo
+- Bank sync through [SimpleFIN](https://www.simplefin.org/) (read-only): downloads wait for review, to be matched to what you recorded or added
 - Admin and read-only users, with an audit log of every change
 - Nightly backups, a backup before upgrades that change the database, and restore, all from the web UI
 
 Planned:
 
 - Import from OFX/QFX and CSV
-- Bank sync through SimpleFIN (read-only)
 - Receipt and statement attachments
 - Investment lots and cost basis
 - Tax-line and payee reports, and full export
@@ -61,6 +61,12 @@ To reach it from other machines, put a reverse proxy with HTTPS in front of it; 
 
 Open the web UI and create the admin account. Until an admin exists, whoever opens the web UI first can create it, so do this right after installing. Add more users, including read-only ones, under **Settings → Users**.
 
+### Bank sync
+
+Bank sync uses [SimpleFIN Bridge](https://bridge.simplefin.org/), a paid third-party service that reads your bank. Check there that your bank is supported. Create a setup token on its site and paste it into the **Bank** page. keepledger downloads every six hours, and when you press **Sync now**; nothing enters your accounts until you review it. When you connect or press **Sync now**, choose the last 30, 60 or 90 days (automatic downloads reach back about 45); your bank may provide less. Bring in older history with the Quicken import.
+
+The connection is stored encrypted with `/etc/keepledger/secret.key`, which database backups don't include. After restoring on another server, disconnect and connect again with a new token.
+
 ### Administration
 
 Everything is done in the web UI, under **Settings**:
@@ -84,6 +90,7 @@ sudo keepledgerd --reset-password <name>
 |---|---|
 | `cmd/keepledgerd` | Web server |
 | `internal/ledger` | Double-entry ledger: accounts, categories, transactions, invoices, reports |
+| `internal/simplefin`, `internal/banksync` | SimpleFIN client; the encrypted connection and its schedule |
 | `internal/auth`, `internal/audit` | Users, sessions, roles, audit log |
 | `internal/db`, `internal/backup`, `internal/maint` | SQLite, migrations, backups, restore, nightly backups and the database check |
 | `internal/server` | JSON API and role enforcement |

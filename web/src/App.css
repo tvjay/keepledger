@@ -605,6 +605,13 @@ textarea {
     box-shadow 0.15s;
 }
 
+/* One height for single-line controls, so a row of them lines up. */
+input:not([type='checkbox'], [type='radio']),
+select {
+  box-sizing: border-box;
+  height: 2.5rem;
+}
+
 input:not([type='checkbox'], [type='radio']):focus,
 select:focus,
 textarea:focus {
@@ -1194,6 +1201,17 @@ table.lines {
 table.lines thead th {
   background: none;
   padding-left: 0;
+  /* Like the field labels around it. */
+  font-size: 0.8rem;
+  font-weight: 550;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--fg-2);
+}
+
+table.lines th:last-child,
+table.lines td:last-child {
+  padding-right: 0;
 }
 
 table.lines td {
@@ -1567,6 +1585,23 @@ tr.tree-parent td {
   font-weight: 600;
 }
 
+/* ---------- Bulk category ---------- */
+.bulk-bar {
+  margin-bottom: 0.75rem;
+}
+
+.bulk-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bulk-row select {
+  width: auto;
+  min-width: 16rem;
+}
+
 /* ---------- Reconcile ---------- */
 
 .reconcile-bar {
@@ -1742,4 +1777,86 @@ tr.checked td {
   .print-title + .muted {
     margin: -0.75rem 0 1.25rem;
   }
+}
+
+/* ---------- Bank review ---------- */
+
+.bank-review .bank-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.bank-review .bank-fields > * {
+  flex: 1;
+  min-width: 11rem;
+  width: auto;
+}
+
+.bank-all {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.bank-handled {
+  margin-top: 0.75rem;
+}
+
+.new-category {
+  flex-basis: 100%;
+  margin: 0.5rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+
+.bank-review .bank-fields > .new-category {
+  flex-basis: 100%;
+}
+
+/* Checkboxes side by side, each with an explanation behind a mark. */
+.options {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.options .option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.options label {
+  margin-bottom: 0;
+}
+
+.info {
+  cursor: help;
+  color: var(--muted);
+}
+
+.info-tip {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 0.4rem);
+  z-index: 1;
+  padding: 0.6rem 0.8rem;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.82rem;
+  color: var(--fg-2);
+}
+
+.info:hover .info-tip,
+.info:focus .info-tip {
+  display: block;
 }

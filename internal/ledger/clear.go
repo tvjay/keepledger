@@ -9,9 +9,9 @@ import (
 )
 
 // ClearAll deletes every account, category, transaction, tag, invoice,
-// reconciliation and import record in one transaction (Settings >
-// Preferences > Reset). Users, sessions and the audit log are kept, and
-// the audit log records how many rows of each kind were deleted.
+// reconciliation, import record and bank download in one transaction (Settings >
+// Preferences > Reset). Users, sessions, the bank connection and the audit
+// log are kept, and the audit log records how many rows of each kind were deleted.
 func (s *Store) ClearAll(ctx context.Context, actor audit.Actor) (map[string]int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -29,7 +29,7 @@ func (s *Store) ClearAll(ctx context.Context, actor audit.Actor) (map[string]int
 		return int(n), nil
 	}
 	// Children before parents.
-	for _, table := range []string{"invoices", "transaction_tags", "postings", "transactions", "reconciliations", "tags", "accounts"} {
+	for _, table := range []string{"bank_transactions", "bank_accounts", "sync_runs", "invoices", "transaction_tags", "postings", "transactions", "reconciliations", "tags", "accounts"} {
 		if _, err := del(table, `DELETE FROM `+table); err != nil {
 			return nil, err
 		}

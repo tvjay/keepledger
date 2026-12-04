@@ -57,6 +57,7 @@ func (s *Server) routes() []route {
 
 		{"GET", "/api/transactions/{id}", loggedIn, s.getTransaction},
 		{"POST", "/api/transactions", adminOnly, s.createTransaction},
+		{"POST", "/api/transactions/category", adminOnly, s.setCategory},
 		{"PUT", "/api/transactions/{id}", adminOnly, s.updateTransaction},
 		{"DELETE", "/api/transactions/{id}", adminOnly, s.deleteTransaction},
 		{"PUT", "/api/postings/{id}/status", adminOnly, s.setPostingStatus},
@@ -70,6 +71,18 @@ func (s *Server) routes() []route {
 		{"POST", "/api/invoices/{id}/reopen", adminOnly, s.reopenInvoice},
 		{"GET", "/api/invoices/{id}/candidates", loggedIn, s.paymentCandidates},
 		{"POST", "/api/invoices/{id}/link", adminOnly, s.linkPayment},
+
+		{"GET", "/api/bank", loggedIn, s.bankStatus},
+		{"POST", "/api/bank/connect", adminOnly, s.connectBank},
+		{"POST", "/api/bank/disconnect", adminOnly, s.disconnectBank},
+		{"POST", "/api/bank/sync", adminOnly, s.syncBank},
+		{"PUT", "/api/bank/accounts/{id}", adminOnly, s.setBankAccount},
+		{"POST", "/api/bank/accounts/{id}/create", adminOnly, s.createBankAccount},
+		{"GET", "/api/bank/review", loggedIn, s.bankReview},
+		{"POST", "/api/bank/accept", adminOnly, s.acceptDownloads},
+		{"POST", "/api/bank/transactions/{id}/add", adminOnly, s.addDownload},
+		{"POST", "/api/bank/transactions/{id}/dismiss", adminOnly, s.dismissDownload},
+		{"POST", "/api/bank/transactions/{id}/undo", adminOnly, s.undoDownload},
 
 		{"GET", "/api/reports/balances", loggedIn, s.balancesReport},
 		{"GET", "/api/reports/categories", loggedIn, s.categoriesReport},
@@ -350,6 +363,18 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request, u *au
 	}
 	t.ID = id
 	return s.ledger.UpdateTransaction(r.Context(), u.Actor(), t)
+}
+
+// setCategory puts several transactions in one category.
+func (s *Server) setCategory(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	var req struct {
+		IDs        []int64 `json:"ids"`
+		CategoryID int64   `json:"category_id"`
+	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
+	return nil, s.ledger.SetCategory(r.Context(), u.Actor(), req.IDs, req.CategoryID)
 }
 
 func (s *Server) deleteTransaction(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
@@ -728,15 +753,25 @@ func (s *Server) clearAll(w http.ResponseWriter, r *http.Request, u *auth.User) 
 }
 
 func (s *Server) setPreferences(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	// Only the preferences sent are changed.
 	var req struct {
-		TimeZone string `json:"time_zone"`
+		TimeZone     *string `json:"time_zone"`
+		HideInvoices *bool   `json:"hide_invoices"`
 	}
 	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
-	updated, err := s.auth.SetTimeZone(r.Context(), u.Actor(), u.ID, req.TimeZone)
-	if err != nil {
-		return nil, err
+	updated := *u
+	var err error
+	if req.TimeZone != nil {
+		if updated, err = s.auth.SetTimeZone(r.Context(), u.Actor(), u.ID, *req.TimeZone); err != nil {
+			return nil, err
+		}
+	}
+	if req.HideInvoices != nil {
+		if updated, err = s.auth.SetHideInvoices(r.Context(), u.Actor(), u.ID, *req.HideInvoices); err != nil {
+			return nil, err
+		}
 	}
 	return sessionInfo{User: &updated}, nil
 }

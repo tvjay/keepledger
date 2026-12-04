@@ -21,6 +21,8 @@ type Config struct {
 	DataDir   string // database and attachments
 	BackupDir string // nightly and pre-upgrade database backups
 	SourceURL string // public source repository, linked from the UI (AGPL §13)
+	// SecretKeyFile holds the key that encrypts the bank connection.
+	SecretKeyFile string
 }
 
 // Default returns the configuration used for any setting the file leaves out.
@@ -30,6 +32,8 @@ func Default() Config {
 		DataDir:   "/var/lib/keepledger",
 		BackupDir: "/var/backups/keepledger",
 		SourceURL: "https://github.com/tvjay/keepledger",
+
+		SecretKeyFile: "/etc/keepledger/secret.key",
 	}
 }
 
@@ -55,6 +59,8 @@ func Parse(r io.Reader) (Config, error) {
 		"data_dir":   &cfg.DataDir,
 		"backup_dir": &cfg.BackupDir,
 		"source_url": &cfg.SourceURL,
+
+		"secret_key_file": &cfg.SecretKeyFile,
 	}
 
 	scanner := bufio.NewScanner(r)

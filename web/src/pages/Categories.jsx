@@ -77,7 +77,7 @@ const toBody = (v) => ({
   tax_deductible: v.tax_deductible,
 })
 
-export default function Categories({ categories, isAdmin, onChanged }) {
+export default function Categories({ categories, isAdmin, onChanged, embedded }) {
   const [adding, setAdding] = useState(blank)
   const [editId, setEditId] = useState(null)
   const [editValue, setEditValue] = useState(blank)
@@ -199,7 +199,7 @@ export default function Categories({ categories, isAdmin, onChanged }) {
 
   return (
     <section>
-      <h1>Categories</h1>
+      {!embedded && <h1>Categories</h1>}
       {isAdmin && categories.length === 0 && (
         <div className="card">
           <h2>Start with a common set?</h2>

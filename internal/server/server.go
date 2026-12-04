@@ -22,9 +22,11 @@ import (
 	"time"
 
 	"github.com/tvjay/keepledger/internal/auth"
+	"github.com/tvjay/keepledger/internal/banksync"
 	"github.com/tvjay/keepledger/internal/config"
 	"github.com/tvjay/keepledger/internal/ledger"
 	"github.com/tvjay/keepledger/internal/maint"
+	"github.com/tvjay/keepledger/internal/simplefin"
 )
 
 // sessionCookie is the name of the login session cookie.
@@ -63,6 +65,7 @@ type Server struct {
 	db      *sql.DB
 	auth    *auth.Store
 	ledger  *ledger.Store
+	bank    *banksync.Service
 	setup   *auth.Setup
 	limiter *loginLimiter
 	hooks   Hooks
@@ -77,13 +80,14 @@ type Hooks struct {
 
 // New returns the root handler. assets holds the built web UI; setup
 // guards first-run creation of the admin user.
-func New(cfg config.Config, assets fs.FS, db *sql.DB, setup *auth.Setup, hooks Hooks) http.Handler {
+func New(cfg config.Config, assets fs.FS, db *sql.DB, setup *auth.Setup, bank *banksync.Service, hooks Hooks) http.Handler {
 	s := &Server{
 		hooks:   hooks,
 		cfg:     cfg,
 		db:      db,
 		auth:    auth.NewStore(db),
 		ledger:  ledger.NewStore(db),
+		bank:    bank,
 		setup:   setup,
 		limiter: newLoginLimiter(),
 	}
@@ -194,9 +198,10 @@ func (s *Server) handleError(w http.ResponseWriter, r *http.Request, err error) 
 	var authInput *auth.InputError
 	var ledgerInput *ledger.InputError
 	var bad errBadRequest
+	var bankErr *simplefin.Error
 	var tooBig *http.MaxBytesError
 	switch {
-	case errors.As(err, &authInput), errors.As(err, &ledgerInput), errors.As(err, &bad):
+	case errors.As(err, &authInput), errors.As(err, &ledgerInput), errors.As(err, &bad), errors.As(err, &bankErr):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &tooBig):
 		writeError(w, http.StatusRequestEntityTooLarge, "request too large")

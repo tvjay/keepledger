@@ -5,16 +5,16 @@ import { ACCOUNT_GROUPS, formatCents } from './money.js'
 import { navigate } from './nav.js'
 import { formatTimestamp, setDisplayTimeZone } from './time.js'
 import { Login, Setup } from './pages/Login.jsx'
+import Bank from './pages/Bank.jsx'
 import Register from './pages/Register.jsx'
 import Reconcile from './pages/Reconcile.jsx'
 import AccountForm from './pages/AccountForm.jsx'
-import Categories from './pages/Categories.jsx'
 import Invoices, { OpenInvoicesNote } from './pages/Invoices.jsx'
 import Reports, { IncomeExpense } from './pages/Reports.jsx'
 import Settings from './pages/Settings.jsx'
 import './App.css'
 
-// Routes live in the URL hash: #/account/3, #/categories, ...
+// Routes live in the URL hash: #/account/3, #/invoices, ...
 function useHashRoute() {
   const read = () => window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
   const [route, setRoute] = useState(read)
@@ -111,18 +111,20 @@ function Shell({ user, onUserChanged, onLogout }) {
         onChanged={reload}
       />
     )
-  } else if (page === 'invoices') {
+  } else if (page === 'bank') {
+    main = <Bank accounts={accounts} categories={categories} isAdmin={isAdmin} onChanged={reload} />
+  } else if (page === 'invoices' && !user.hide_invoices) {
     main = <Invoices accounts={accounts} categories={categories} isAdmin={isAdmin} onChanged={reload} />
-  } else if (page === 'categories') {
-    main = <Categories categories={categories} isAdmin={isAdmin} onChanged={reload} />
   } else if (page === 'reports') {
     main = <Reports tab={arg} />
-  } else if (['settings', 'users', 'account', 'password', 'audit', 'import'].includes(page)) {
-    // Old addresses (#/users, #/account, #/audit, #/import) open the matching Settings tab.
+  } else if (['settings', 'users', 'account', 'password', 'audit', 'import', 'categories'].includes(page)) {
+    // Old addresses (#/users, #/account, #/audit, #/import, #/categories) open the matching Settings tab.
     const tab = page === 'settings' ? arg : page === 'password' ? 'account' : page
-    main = <Settings tab={tab} user={user} onUserChanged={onUserChanged} onChanged={reload} />
+    main = (
+      <Settings tab={tab} user={user} categories={categories} onUserChanged={onUserChanged} onChanged={reload} />
+    )
   } else {
-    main = <Overview accounts={accounts} isAdmin={isAdmin} />
+    main = <Overview accounts={accounts} isAdmin={isAdmin} showInvoices={!user.hide_invoices} />
   }
 
   return (
@@ -137,11 +139,13 @@ function Shell({ user, onUserChanged, onLogout }) {
         <nav>
           {[
             ['', 'Overview'],
+            ['bank', 'Bank'],
             ['invoices', 'Invoices'],
             ['reports', 'Reports'],
-            ['categories', 'Categories'],
             ['settings', 'Settings'],
-          ].map(([path, label]) => (
+          ]
+            .filter(([path]) => path !== 'invoices' || !user.hide_invoices)
+            .map(([path, label]) => (
             <a key={path} href={`#/${path}`} className={(page ?? '') === path ? 'active' : ''}>
               {label}
             </a>
@@ -239,7 +243,7 @@ function Version() {
 }
 
 // The home page: income vs. expenses, with a pointer for a new install.
-function Overview({ accounts, isAdmin }) {
+function Overview({ accounts, isAdmin, showInvoices }) {
   return (
     <section>
       {accounts.length === 0 && (
@@ -247,14 +251,14 @@ function Overview({ accounts, isAdmin }) {
           {isAdmin ? (
             <>
               No accounts yet. <a href="#/account/new">Add an account</a> and set up your{' '}
-              <a href="#/categories">categories</a> to get started.
+              <a href="#/settings/categories">categories</a> to get started.
             </>
           ) : (
             'No accounts have been set up yet.'
           )}
         </p>
       )}
-      <OpenInvoicesNote />
+      {showInvoices && <OpenInvoicesNote />}
       <IncomeExpense title="Income vs. expenses" initialPeriod="This month" showSpending />
     </section>
   )

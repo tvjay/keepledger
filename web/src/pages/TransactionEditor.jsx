@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { del, get, post, put } from '../api.js'
 import { categoryDepth, centsToInput, formatCents, parseAmount, today } from '../money.js'
+import NewCategory from './NewCategory.jsx'
 
 const emptyLine = () => ({ target: '', amount: '', memo: '' })
 
@@ -30,7 +31,20 @@ function postingFor(target) {
   return {}
 }
 
-export default function TransactionEditor({ accountId, transactionId, accounts, categories, readOnly, onClose, onSaved }) {
+// Info is an explanation shown while its mark is hovered, or focused by a tap
+// or the keyboard. It isn't a button, so it works in a read-only form too.
+function Info({ label, children }) {
+  return (
+    <span className="info" tabIndex={0} aria-label={label}>
+      ⓘ
+      <span className="info-tip" role="tooltip">
+        {children}
+      </span>
+    </span>
+  )
+}
+
+export default function TransactionEditor({ accountId, transactionId, accounts, categories, readOnly, onClose, onSaved, onCategoryAdded }) {
   const [loaded, setLoaded] = useState(transactionId === null)
   const [form, setForm] = useState({
     date: today(),
@@ -46,8 +60,13 @@ export default function TransactionEditor({ accountId, transactionId, accounts, 
     tax_deductible: false,
   })
   const [lines, setLines] = useState([emptyLine()])
+  const [loadedMemo, setLoadedMemo] = useState(false) // a line came with a memo
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  // The line a new category is being added for, and ones added here, kept
+  // until the reloaded list has them.
+  const [addingFor, setAddingFor] = useState(null)
+  const [added, setAdded] = useState([])
 
   useEffect(() => {
     if (transactionId === null) return
@@ -79,18 +98,24 @@ export default function TransactionEditor({ accountId, transactionId, accounts, 
             memo: p.memo,
           })),
         )
+        setLoadedMemo(others.some((p) => p.memo !== ''))
         setLoaded(true)
       })
       .catch((err) => setError(err.message))
   }, [transactionId, accountId])
 
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value })
-  const setLine = (i, field, value) => {
+  // created is the category behind value when it was only just added.
+  const setLine = (i, field, value, created) => {
+    if (value === 'new') {
+      setAddingFor(i)
+      return
+    }
     setLines(lines.map((l, j) => (j === i ? { ...l, [field]: value } : l)))
     // Choosing a tax-deductible category marks the transaction deductible
     // (it can still be unchecked).
     if (field === 'target' && value.startsWith('c:')) {
-      const cat = categories.find((c) => c.id === Number(value.slice(2)))
+      const cat = created ?? allCategories.find((c) => c.id === Number(value.slice(2)))
       if (cat?.tax_deductible) setForm((f) => ({ ...f, tax_deductible: true }))
     }
     // A transfer gets the payee "Transfer", unless one was typed. Choosing
@@ -105,11 +130,25 @@ export default function TransactionEditor({ accountId, transactionId, accounts, 
     }
   }
 
+  const allCategories = [...categories, ...added.filter((a) => !categories.some((c) => c.id === a.id))]
+  const categoryAdded = (c) => {
+    // The server's answer may lack the full name the list is shown with.
+    const parent = allCategories.find((p) => p.id === c.parent_id)
+    const full = { ...c, full_name: c.full_name || (parent ? `${parent.full_name}:${c.name}` : c.name) }
+    setAdded((list) => [...list, full])
+    setLine(addingFor, 'target', `c:${c.id}`, full)
+    setAddingFor(null)
+    onCategoryAdded()
+  }
+
   const total = parseAmount(form.amount)
   // Reconciled transactions keep their date and amounts (the server enforces
   // it too); payee, categories, memo and tags can still change.
   const locked = form.status === 'reconciled'
   const split = lines.length > 1
+  // A line has its own memo only to tell split lines apart, so a single
+  // line shows one only if it already has it.
+  const lineMemo = split || loadedMemo || (lines[0]?.memo ?? '') !== ''
   const lineAmounts = lines.map((l) => (split ? parseAmount(l.amount) : total))
   const assigned = lineAmounts.reduce((s, a) => s + (a ?? 0), 0)
   const remaining = total === null ? null : total - assigned
@@ -168,7 +207,7 @@ export default function TransactionEditor({ accountId, transactionId, accounts, 
   const targetOptions = (current) => {
     const groups = kinds.map((kind) => [
       kindLabel[kind],
-      categories
+      allCategories
         .filter((c) => c.kind === kind && (!c.hidden || current === `c:${c.id}`))
         .map((c) => [`c:${c.id}`, categoryLabel(c)]),
     ])
@@ -181,6 +220,7 @@ export default function TransactionEditor({ accountId, transactionId, accounts, 
     return (
       <>
         <option value="">Uncategorized</option>
+        <option value="new">+ New category…</option>
         {groups
           .filter(([, options]) => options.length > 0)
           .map(([label, options]) => (
@@ -195,6 +235,13 @@ export default function TransactionEditor({ accountId, transactionId, accounts, 
       </>
     )
   }
+
+  const targetSelect = (l, i) => (
+    <select value={addingFor === i ? 'new' : l.target} onChange={(e) => setLine(i, 'target', e.target.value)}>
+      {targetOptions(l.target)}
+    </select>
+  )
+  const memoInput = (l, i) => <input value={l.memo} onChange={(e) => setLine(i, 'memo', e.target.value)} maxLength={1000} />
 
   const title = readOnly ? 'Transaction' : transactionId === null ? 'New transaction' : 'Edit transaction'
 
@@ -257,27 +304,21 @@ export default function TransactionEditor({ accountId, transactionId, accounts, 
                 category, memo and tags.
               </p>
             )}
-            <table className="lines">
-              <thead>
-                <tr>
-                  <th>{split ? 'Split' : 'Category or transfer'}</th>
-                  <th>Line memo</th>
-                  {split && <th className="num">Amount</th>}
-                  {split && !readOnly && <th />}
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((l, i) => (
-                  <tr key={i}>
-                    <td>
-                      <select value={l.target} onChange={(e) => setLine(i, 'target', e.target.value)}>
-                        {targetOptions(l.target)}
-                      </select>
-                    </td>
-                    <td>
-                      <input value={l.memo} onChange={(e) => setLine(i, 'memo', e.target.value)} maxLength={1000} />
-                    </td>
-                    {split && (
+            {split ? (
+              <table className="lines">
+                <thead>
+                  <tr>
+                    <th>Split</th>
+                    <th>Line memo</th>
+                    <th className="num">Amount</th>
+                    {!readOnly && <th />}
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((l, i) => (
+                    <tr key={i}>
+                      <td>{targetSelect(l, i)}</td>
+                      <td>{memoInput(l, i)}</td>
                       <td>
                         <input
                           className="num"
@@ -288,24 +329,47 @@ export default function TransactionEditor({ accountId, transactionId, accounts, 
                           placeholder="0.00"
                         />
                       </td>
-                    )}
-                    {split && !readOnly && (
-                      <td>
-                        <button type="button" className="link" onClick={() => setLines(lines.filter((_, j) => j !== i))}>
-                          Remove
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!readOnly && categories.length === 0 && (
-              <p className="hint">
-                There are no categories yet, so only "Uncategorized" and transfers are available. Add them on the{' '}
-                <a href="#/categories">Categories</a> page (this form will close), or save as Uncategorized and
-                categorize later.
-              </p>
+                      {!readOnly && (
+                        <td>
+                          <button
+                            type="button"
+                            className="link"
+                            onClick={() => {
+                              setAddingFor(null)
+                              setLines(lines.filter((_, j) => j !== i))
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              lines.map((l, i) => (
+                <div className="row" key={i}>
+                  <label className="grow">
+                    Category or transfer
+                    {targetSelect(l, i)}
+                  </label>
+                  {lineMemo && (
+                    <label className="grow">
+                      Line memo
+                      {memoInput(l, i)}
+                    </label>
+                  )}
+                </div>
+              ))
+            )}
+            {addingFor !== null && (
+              <NewCategory
+                categories={allCategories}
+                defaultKind={kinds[0]}
+                onCreated={categoryAdded}
+                onCancel={() => setAddingFor(null)}
+              />
             )}
             {!readOnly && (
               <p className="split-tools">
@@ -336,30 +400,36 @@ export default function TransactionEditor({ accountId, transactionId, accounts, 
               Tags (comma-separated)
               <input value={form.tags} onChange={set('tags')} placeholder="e.g. vacation, rental" />
             </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={form.tax_deductible}
-                onChange={(e) => setForm({ ...form, tax_deductible: e.target.checked })}
-              />{' '}
-              Tax deductible
-            </label>
-            <p className="muted small-print">
-              Included in the tax deduction report. Checked automatically when you choose a tax-deductible category.
-            </p>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={form.hidden_from_reports}
-                onChange={(e) => setForm({ ...form, hidden_from_reports: e.target.checked })}
-              />{' '}
-              Hide from reports
-            </label>
-            <p className="muted small-print">
-              For money that nets out, like a purchase that was reimbursed (hide both the purchase and the
-              reimbursement). It stays out of income and expense reports but still counts in this register, account
-              balances and reconciliation.
-            </p>
+            <div className="options">
+              <span className="option">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={form.tax_deductible}
+                    onChange={(e) => setForm({ ...form, tax_deductible: e.target.checked })}
+                  />{' '}
+                  Tax deductible
+                </label>
+                <Info label="About tax deductible">
+                  Included in the tax deduction report. Checked automatically when you choose a tax-deductible category.
+                </Info>
+              </span>
+              <span className="option">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={form.hidden_from_reports}
+                    onChange={(e) => setForm({ ...form, hidden_from_reports: e.target.checked })}
+                  />{' '}
+                  Hide from reports
+                </label>
+                <Info label="About hiding from reports">
+                  For money that nets out, like a purchase that was reimbursed (hide both the purchase and the
+                  reimbursement). It stays out of income and expense reports but still counts in this register, account
+                  balances and reconciliation.
+                </Info>
+              </span>
+            </div>
           </fieldset>
         )}
         {error && <p className="error">{error}</p>}

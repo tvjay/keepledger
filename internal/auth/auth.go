@@ -63,6 +63,8 @@ type User struct {
 	// TimeZone is an IANA name for showing timestamps; "" means the
 	// browser's own.
 	TimeZone string `json:"time_zone"`
+	// HideInvoices leaves the Invoices page out of this user's menus.
+	HideInvoices bool `json:"hide_invoices"`
 }
 
 // IsAdmin reports whether u may change data.
@@ -101,7 +103,7 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 
 // Users returns all users, sorted by name.
 func (s *Store) Users(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, username, role, created_at, time_zone FROM users ORDER BY username`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, username, role, created_at, time_zone, hide_invoices FROM users ORDER BY username`)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +111,7 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	users := []User{}
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone, &u.HideInvoices); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -120,8 +122,8 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 // UserByName looks a user up by name (case-insensitive).
 func (s *Store) UserByName(ctx context.Context, name string) (User, error) {
 	var u User
-	err := s.db.QueryRowContext(ctx, `SELECT id, username, role, created_at, time_zone FROM users WHERE username = ?`, name).
-		Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone)
+	err := s.db.QueryRowContext(ctx, `SELECT id, username, role, created_at, time_zone, hide_invoices FROM users WHERE username = ?`, name).
+		Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone, &u.HideInvoices)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -130,8 +132,8 @@ func (s *Store) UserByName(ctx context.Context, name string) (User, error) {
 
 func (s *Store) userByID(ctx context.Context, tx *sql.Tx, id int64) (User, error) {
 	var u User
-	err := tx.QueryRowContext(ctx, `SELECT id, username, role, created_at, time_zone FROM users WHERE id = ?`, id).
-		Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone)
+	err := tx.QueryRowContext(ctx, `SELECT id, username, role, created_at, time_zone, hide_invoices FROM users WHERE id = ?`, id).
+		Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone, &u.HideInvoices)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -281,6 +283,28 @@ func (s *Store) RenameUser(ctx context.Context, actor audit.Actor, id int64, use
 	return after, tx.Commit()
 }
 
+// SetHideInvoices shows or hides the Invoices page for a user. Invoices
+// themselves are untouched.
+func (s *Store) SetHideInvoices(ctx context.Context, actor audit.Actor, id int64, hide bool) (User, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET hide_invoices = ? WHERE id = ?`, hide, id); err != nil {
+		return User{}, err
+	}
+	after, err := s.userByID(ctx, tx, id)
+	if err != nil {
+		return User{}, err
+	}
+	if err := audit.Record(ctx, tx, actor, "set_preference", "user", id,
+		nil, map[string]bool{"hide_invoices": hide}); err != nil {
+		return User{}, err
+	}
+	return after, tx.Commit()
+}
+
 // SetTimeZone sets the time zone a user sees timestamps in: an IANA name
 // such as "America/New_York", or "" for the browser's own.
 func (s *Store) SetTimeZone(ctx context.Context, actor audit.Actor, id int64, tz string) (User, error) {
@@ -322,8 +346,8 @@ func (s *Store) Authenticate(ctx context.Context, username, password string) (Us
 	var u User
 	var hash string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, role, created_at, time_zone, password_hash FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone, &hash)
+		`SELECT id, username, role, created_at, time_zone, hide_invoices, password_hash FROM users WHERE username = ?`, username).
+		Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone, &u.HideInvoices, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		VerifyPassword(dummyHash, password)
 		return User{}, ErrInvalidLogin
@@ -384,9 +408,9 @@ func (s *Store) SessionUser(ctx context.Context, token string) (User, error) {
 	var u User
 	var expiresAt, lastSeenAt string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT u.id, u.username, u.role, u.created_at, u.time_zone, s.expires_at, s.last_seen_at
+		`SELECT u.id, u.username, u.role, u.created_at, u.time_zone, u.hide_invoices, s.expires_at, s.last_seen_at
 		 FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`, hashToken(token)).
-		Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone, &expiresAt, &lastSeenAt)
+		Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.TimeZone, &u.HideInvoices, &expiresAt, &lastSeenAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNoSession
 	}

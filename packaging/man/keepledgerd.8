@@ -75,7 +75,11 @@ Print version information and exit.
 Configuration file.
 .TP
 .I /etc/keepledger/secret.key
-Key used to encrypt stored secrets.
+Key that encrypts the bank sync connection.
+Database backups don't include it.
+Set
+.B secret_key_file
+in the configuration file to keep it elsewhere.
 It is created on install and removed only when the package is purged.
 .TP
 .I /var/lib/keepledger

@@ -136,6 +136,19 @@ func accountNameTaken(ctx context.Context, q queryer, name string, exceptID int6
 // an "Opening Balance" transaction dated openingDate (default: the opened
 // date, else today).
 func (s *Store) CreateAccount(ctx context.Context, actor audit.Actor, a Account, opening int64, openingDate string) (Account, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Account{}, err
+	}
+	defer tx.Rollback()
+	created, err := s.createAccount(ctx, tx, actor, a, opening, openingDate)
+	if err != nil {
+		return Account{}, err
+	}
+	return created, tx.Commit()
+}
+
+func (s *Store) createAccount(ctx context.Context, tx *sql.Tx, actor audit.Actor, a Account, opening int64, openingDate string) (Account, error) {
 	if err := normalizeAccount(&a); err != nil {
 		return Account{}, err
 	}
@@ -152,11 +165,6 @@ func (s *Store) CreateAccount(ctx context.Context, actor audit.Actor, a Account,
 		return Account{}, inputErr("opening balance date must be YYYY-MM-DD")
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Account{}, err
-	}
-	defer tx.Rollback()
 	if err := accountNameTaken(ctx, tx, a.Name, 0); err != nil {
 		return Account{}, err
 	}
@@ -196,7 +204,7 @@ func (s *Store) CreateAccount(ctx context.Context, actor audit.Actor, a Account,
 			return Account{}, err
 		}
 	}
-	return created, tx.Commit()
+	return created, nil
 }
 
 // UpdateAccount changes an account's details (not its balance).

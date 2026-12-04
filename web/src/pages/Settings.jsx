@@ -1,43 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Settings: your own account and preferences first, then (for admins) the
-// tools that affect everyone. The version is at the foot of the sidebar.
+// Settings. The version is at the foot of the sidebar.
 import { useEffect, useState } from 'react'
 import { post } from '../api.js'
 import { allTimeZones, browserTimeZone, COMMON_TIME_ZONES, formatTimestamp } from '../time.js'
 import { DangerConfirm } from '../confirm.jsx'
 import Account from './Account.jsx'
+import Categories from './Categories.jsx'
 import Users from './Users.jsx'
 import AuditLog from './AuditLog.jsx'
 import Import from './Import.jsx'
 import Backups from './Backups.jsx'
 
-const PERSONAL = [
-  ['account', 'Your account'],
+// In the order shown, roughly by how often they're used: the data, then
+// your own settings, then administration. Read-only users see only those not
+// marked admin; the first tab they can see is the one Settings opens on.
+const TABS = [
+  ['categories', 'Categories'],
+  ['import', 'Import', 'admin'],
+  ['backups', 'Backups', 'admin'],
   ['preferences', 'Preferences'],
-]
-const ADMIN = [
-  ['users', 'Users'],
-  ['import', 'Import'],
-  ['backups', 'Backups'],
-  ['audit', 'Audit log'],
+  ['account', 'Your account'],
+  ['users', 'Users', 'admin'],
+  ['audit', 'Audit log', 'admin'],
 ]
 
-export default function Settings({ tab, user, onUserChanged, onChanged }) {
+export default function Settings({ tab, user, categories, onUserChanged, onChanged }) {
   const isAdmin = user.role === 'admin'
-  const available = [...PERSONAL, ...(isAdmin ? ADMIN : [])].map(([t]) => t)
+  const tabs = TABS.filter(([, , only]) => isAdmin || only !== 'admin')
+  const available = tabs.map(([t]) => t)
   // Reset (once its own "clear" tab) is now on Preferences.
   const requested = tab === 'clear' ? 'preferences' : tab
-  const current = available.includes(requested) ? requested : 'account'
+  const current = available.includes(requested) ? requested : available[0]
 
   let body
   if (current === 'preferences')
     body = (
       <>
         <Preferences user={user} onUserChanged={onUserChanged} />
+        <Pages user={user} onUserChanged={onUserChanged} />
         {isAdmin && <Reset onChanged={onChanged} />}
       </>
     )
+  else if (current === 'categories')
+    body = <Categories categories={categories} isAdmin={isAdmin} onChanged={onChanged} embedded />
   else if (current === 'users') body = <Users me={user} embedded />
   else if (current === 'import') body = <Import onChanged={onChanged} embedded />
   else if (current === 'backups') body = <Backups />
@@ -54,8 +60,7 @@ export default function Settings({ tab, user, onUserChanged, onChanged }) {
     <section>
       <h1>Settings</h1>
       <nav className="tabs">
-        {PERSONAL.map(link)}
-        {isAdmin && ADMIN.map(link)}
+        {tabs.map(link)}
       </nav>
       {body}
     </section>
@@ -133,6 +138,36 @@ function Preferences({ user, onUserChanged }) {
   )
 }
 
+// Pages chooses which optional pages this user sees. It saves at once.
+function Pages({ user, onUserChanged }) {
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  const save = (e) => {
+    setBusy(true)
+    post('/api/me/preferences', { hide_invoices: !e.target.checked })
+      .then((s) => {
+        setError(null)
+        onUserChanged(s.user)
+      })
+      .catch((err) => setError(err.message))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <div className="card">
+      <h2>Pages</h2>
+      <label className="check">
+        <input type="checkbox" checked={!user.hide_invoices} onChange={save} disabled={busy} /> Show Invoices
+      </label>
+      <p className="muted small-note">
+        Only changes what you see. Turning it off removes Invoices from the menu and Overview; any invoices are kept.
+      </p>
+      {error && <p className="error">{error}</p>}
+    </div>
+  )
+}
+
 // Reset deletes all financial data after the admin's password and a typed
 // DELETE. The server backs up the database first.
 function Reset({ onChanged }) {
@@ -161,7 +196,7 @@ function Reset({ onChanged }) {
     >
       <p>
         Permanently deletes <strong>all financial data</strong>: every account, transaction, category, tag,
-        reconciliation and import. Use it to start over, for example before importing from Quicken again.
+        reconciliation, import and bank download. Use it to start over, for example before importing from Quicken again.
       </p>
       <p className="muted">
         Users, their passwords and settings, and the audit log are kept. A backup of the database is made first, so an

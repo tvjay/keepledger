@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Reconcile an account against a statement: enter the statement's ending
-// date and balance, tick off the transactions that appear on it until the
+// Reconcile an account against a statement: confirm the ending date and
+// balance (today's, unless changed),tick off the transactions that appear on it until the
 // difference is zero, then finish. Finished reconciliations lock their
 // transactions; the most recent one can be undone.
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -12,20 +12,15 @@ import { navigate } from '../nav.js'
 
 const OWED = ['credit_card', 'loan', 'liability']
 
-// nextStatementDate suggests a month after the last statement.
-function nextStatementDate(last) {
-  if (!last) return today()
-  const [y, m, d] = last.split('-').map(Number)
-  const next = new Date(y, m, Math.min(d, 28))
-  const pad = (n) => String(n).padStart(2, '0')
-  const iso = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`
-  return iso > today() ? today() : iso
-}
-
-function StatementForm({ view, initial, onSaved, onCancel, isAdmin }) {
+// A new reconciliation starts out as of today: the bank's balance for an
+// account that syncs, otherwise what the account holds today.
+function StatementForm({ view, bank, initial, onSaved, onCancel, isAdmin }) {
   const a = view.account
-  const [date, setDate] = useState(initial?.statement_date ?? nextStatementDate(view.last?.statement_date))
-  const [balance, setBalance] = useState(initial ? centsToInput(initial.statement_balance) : '')
+  const now = today()
+  const todaysBalance =
+    bank?.balance ?? view.lines.filter((l) => l.date <= now).reduce((sum, l) => sum + l.amount, view.reconciled_balance)
+  const [date, setDate] = useState(initial?.statement_date ?? now)
+  const [balance, setBalance] = useState(centsToInput(initial?.statement_balance ?? todaysBalance))
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
@@ -65,11 +60,20 @@ function StatementForm({ view, initial, onSaved, onCancel, isAdmin }) {
               onChange={(e) => setBalance(e.target.value)}
               inputMode="decimal"
               placeholder="0.00"
+              onFocus={(e) => e.target.select()}
               autoFocus
               required
             />
           </label>
         </div>
+        {!initial && (
+          <p className="muted small-note">
+            {bank
+              ? `Filled in with the bank's balance as of ${bank.balance_date}.`
+              : "Filled in with this account's balance today."}{' '}
+            Change both to match a statement.
+          </p>
+        )}
         {OWED.includes(a.type) && (
           <p className="muted small-note">For a card or loan, enter what you owe as a negative number, e.g. -1250.00.</p>
         )}
@@ -165,6 +169,7 @@ function LineTable({ title, lines, isAdmin, onToggle, onMarkAll, busy }) {
 
 export default function Reconcile({ accountId, isAdmin, onChanged }) {
   const [view, setView] = useState(null)
+  const [bank, setBank] = useState(null)
   const [history, setHistory] = useState([])
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -173,8 +178,14 @@ export default function Reconcile({ accountId, isAdmin, onChanged }) {
   const [showLater, setShowLater] = useState(false)
 
   const load = useCallback(() => {
-    Promise.all([get(`/api/accounts/${accountId}/reconcile`), get(`/api/accounts/${accountId}/reconciliations`)])
-      .then(([v, h]) => {
+    Promise.all([
+      get(`/api/accounts/${accountId}/reconcile`),
+      get(`/api/accounts/${accountId}/reconciliations`),
+      // Only a convenience: reconciling works without it.
+      get('/api/bank').catch(() => null),
+    ])
+      .then(([v, h, b]) => {
+        setBank(b?.accounts?.find((x) => x.account_id === accountId) ?? null)
         setView(v)
         setHistory(h)
         setError(null)
@@ -275,7 +286,7 @@ export default function Reconcile({ accountId, isAdmin, onChanged }) {
       {notice && <p className="notice">{notice}</p>}
       {error && <p className="error">{error}</p>}
 
-      {!current && <StatementForm view={view} onSaved={load} isAdmin={isAdmin} />}
+      {!current && <StatementForm view={view} bank={bank} onSaved={load} isAdmin={isAdmin} />}
 
       {current && editing && (
         <StatementForm

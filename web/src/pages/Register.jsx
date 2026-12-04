@@ -4,6 +4,7 @@ import { get, put } from '../api.js'
 import { accountTypeLabel, formatCents } from '../money.js'
 import AccountForm from './AccountForm.jsx'
 import TransactionEditor from './TransactionEditor.jsx'
+import BulkCategory from './BulkCategory.jsx'
 import { navigate } from '../nav.js'
 
 // The register's sort order is remembered per browser. Storage can be
@@ -28,6 +29,19 @@ function saveNewestFirst(value) {
 
 const STATUS_MARK = { uncleared: '', cleared: 'c', reconciled: 'R' }
 
+// Column sorts other than by date. dir is 1 for ascending, -1 for
+// descending. Amount sorts keep rows of the other kind at the bottom.
+const paid = (r) => Math.max(-r.amount, 0)
+const deposited = (r) => Math.max(r.amount, 0)
+const byAmount = (value) => (x, y, dir) => (value(x) === 0) - (value(y) === 0) || dir * (value(x) - value(y))
+const SORTS = {
+  payee: (x, y, dir) => dir * x.payee.localeCompare(y.payee, undefined, { sensitivity: 'base' }),
+  payment: byAmount(paid),
+  deposit: byAmount(deposited),
+}
+// Payees start A to Z, amounts largest first.
+const FIRST_DIR = { payee: 1, payment: -1, deposit: -1 }
+
 export default function Register({ accountId, accounts, categories, isAdmin, onChanged }) {
   const [register, setRegister] = useState(null)
   const [error, setError] = useState(null)
@@ -36,6 +50,8 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
   const [editing, setEditing] = useState(null) // null, 'new', or a transaction ID
   const [editingAccount, setEditingAccount] = useState(false)
   const [newestFirst, setNewestFirst] = useState(loadNewestFirst)
+  const [sort, setSort] = useState(null) // null for by date, or { by, dir: 1 up, -1 down }
+  const [selected, setSelected] = useState(() => new Set()) // transaction IDs
 
   const load = useCallback(() => {
     get(`/api/accounts/${accountId}/register`)
@@ -69,6 +85,10 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
     if (unclearedOnly && register.rows.some((r) => r.status === 'uncleared')) {
       all = all.filter((r) => r.status === 'uncleared')
     }
+    // Other sorts keep the date order among equal rows.
+    if (sort) {
+      all = [...all].sort((x, y) => SORTS[sort.by](x, y, sort.dir))
+    }
     if (!f) return all
     return all.filter((r) =>
       [
@@ -82,11 +102,30 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
         r.hidden_from_reports ? 'hidden' : '',
       ].some((v) => v.toLowerCase().includes(f)),
     )
-  }, [register, filter, newestFirst, unclearedOnly])
+  }, [register, filter, newestFirst, unclearedOnly, sort])
 
+  // From another sort, the date button goes back to the date order as it was.
   const toggleOrder = () => {
+    if (sort) {
+      setSort(null)
+      return
+    }
     setNewestFirst(!newestFirst)
     saveNewestFirst(!newestFirst)
+  }
+
+  const sortBy = (by) => setSort({ by, dir: sort?.by === by ? -sort.dir : FIRST_DIR[by] })
+  const arrow = (by) => (sort?.by !== by ? '' : sort.dir === 1 ? '▲' : '▼')
+
+  // Checkboxes appear while searching or sorting by another column. Only rows on
+  // screen are ever changed, so narrowing the search narrows the selection.
+  const selecting = isAdmin && (filter.trim() !== '' || sort !== null)
+  const selectable = selecting ? [...new Set(rows.filter((r) => r.categorizable).map((r) => r.transaction_id))] : []
+  const chosen = selectable.filter((id) => selected.has(id))
+  const select = (ids, on) => {
+    const next = new Set(selected)
+    ids.forEach((id) => (on ? next.add(id) : next.delete(id)))
+    setSelected(next)
   }
 
   if (error && !register) return <p className="error">{error}</p>
@@ -178,10 +217,34 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
       </div>
       {error && <p className="error">{error}</p>}
 
+      {chosen.length > 0 && (
+        <BulkCategory
+          ids={chosen}
+          categories={categories}
+          onCategoryAdded={onChanged}
+          onSaved={() => {
+            setSelected(new Set())
+            changed()
+          }}
+          onClear={() => setSelected(new Set())}
+        />
+      )}
+
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
+              {selecting && (
+                <th className="check-col">
+                  <input
+                    type="checkbox"
+                    checked={selectable.length > 0 && chosen.length === selectable.length}
+                    onChange={(e) => select(selectable, e.target.checked)}
+                    disabled={selectable.length === 0}
+                    aria-label="Select all shown"
+                  />
+                </th>
+              )}
               <th>
                 <button
                   type="button"
@@ -190,16 +253,28 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
                   title={newestFirst ? 'Newest first; click for oldest first' : 'Oldest first; click for newest first'}
                   aria-label={newestFirst ? 'Date, newest first' : 'Date, oldest first'}
                 >
-                  Date {newestFirst ? '▼' : '▲'}
+                  Date {sort ? '' : newestFirst ? '▼' : '▲'}
                 </button>
               </th>
               <th>Num</th>
-              <th>Payee</th>
+              <th>
+                <button type="button" className="sort" onClick={() => sortBy('payee')} title="Sort by payee">
+                  Payee {arrow('payee')}
+                </button>
+              </th>
               <th>Category</th>
               <th>Memo</th>
               <th title="Cleared status">Clr</th>
-              <th className="num">Payment</th>
-              <th className="num">Deposit</th>
+              <th className="num">
+                <button type="button" className="sort" onClick={() => sortBy('payment')} title="Sort by payment">
+                  Payment {arrow('payment')}
+                </button>
+              </th>
+              <th className="num">
+                <button type="button" className="sort" onClick={() => sortBy('deposit')} title="Sort by deposit">
+                  Deposit {arrow('deposit')}
+                </button>
+              </th>
               <th className="num">Balance</th>
             </tr>
           </thead>
@@ -210,6 +285,18 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
                 onClick={() => setEditing(r.transaction_id)}
                 className={r.hidden_from_reports ? 'clickable hidden-row' : 'clickable'}
               >
+                {selecting && (
+                  <td className="check-col" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={r.categorizable && selected.has(r.transaction_id)}
+                      onChange={(e) => select([r.transaction_id], e.target.checked)}
+                      disabled={!r.categorizable}
+                      title={r.categorizable ? undefined : 'Splits, transfers and opening balances are changed one at a time'}
+                      aria-label={`Select ${r.date} ${r.payee}`}
+                    />
+                  </td>
+                )}
                 <td className="nowrap">{r.date}</td>
                 <td>{r.check_number}</td>
                 <td>
@@ -247,7 +334,7 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={9} className="muted center">
+                <td colSpan={selecting ? 10 : 9} className="muted center">
                   {filter || unclearedOnly ? 'No matching transactions.' : 'No transactions yet.'}
                 </td>
               </tr>
@@ -263,6 +350,7 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
           accounts={accounts}
           categories={categories}
           readOnly={!isAdmin}
+          onCategoryAdded={onChanged}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)

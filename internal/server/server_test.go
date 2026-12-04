@@ -16,6 +16,7 @@ import (
 
 	"github.com/tvjay/keepledger/internal/audit"
 	"github.com/tvjay/keepledger/internal/auth"
+	"github.com/tvjay/keepledger/internal/banksync"
 	"github.com/tvjay/keepledger/internal/config"
 	"github.com/tvjay/keepledger/internal/db"
 )
@@ -52,7 +53,8 @@ func newEnv(t *testing.T) *testEnv {
 		"assets/app.js": {Data: []byte("console.log(1)")},
 	}
 	e := &testEnv{t: t, dataDir: cfg.DataDir, backupDir: cfg.BackupDir}
-	e.handler = New(cfg, assets, d, setup, Hooks{
+	bank := banksync.New(d, filepath.Join(cfg.DataDir, "secret.key"))
+	e.handler = New(cfg, assets, d, setup, bank, Hooks{
 		Restart:         func() { e.restarts++ },
 		ScheduleChanged: func() { e.scheduleChanges++ },
 	})
@@ -621,5 +623,28 @@ func TestDeleteBackup(t *testing.T) {
 	}
 	if rec := e.do("DELETE", "/api/backups/"+name, cookie, nil); rec.Code != http.StatusNotFound {
 		t.Errorf("second delete: %d", rec.Code)
+	}
+}
+
+// Preferences change one at a time, and a viewer has their own.
+func TestHideInvoicesPreference(t *testing.T) {
+	e := newEnv(t)
+	e.setupAdmin()
+	viewer := e.viewerSession()
+	set := func(body map[string]any) auth.User {
+		t.Helper()
+		rec := e.do("POST", "/api/me/preferences", viewer, body)
+		var got sessionInfo
+		if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || got.User == nil {
+			t.Fatalf("preferences: %d %v", rec.Code, err)
+		}
+		return *got.User
+	}
+	set(map[string]any{"time_zone": "America/New_York"})
+	if u := set(map[string]any{"hide_invoices": true}); !u.HideInvoices || u.TimeZone != "America/New_York" {
+		t.Errorf("after hiding: %+v", u)
+	}
+	if u := set(map[string]any{"time_zone": ""}); !u.HideInvoices {
+		t.Errorf("after changing the time zone: %+v", u)
 	}
 }

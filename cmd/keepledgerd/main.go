@@ -28,6 +28,7 @@ import (
 	"github.com/tvjay/keepledger/internal/audit"
 	"github.com/tvjay/keepledger/internal/auth"
 	"github.com/tvjay/keepledger/internal/backup"
+	"github.com/tvjay/keepledger/internal/banksync"
 	"github.com/tvjay/keepledger/internal/buildinfo"
 	"github.com/tvjay/keepledger/internal/config"
 	"github.com/tvjay/keepledger/internal/db"
@@ -143,10 +144,11 @@ func run(configPath string) (bool, error) {
 		}
 	}
 
+	bank := banksync.New(database, cfg.SecretKeyFile)
 	scheduleChanged := make(chan struct{}, 1)
 	srv := &http.Server{
 		Addr: cfg.Listen,
-		Handler: server.New(cfg, assets, database, setup, server.Hooks{
+		Handler: server.New(cfg, assets, database, setup, bank, server.Hooks{
 			Restart: requestRestart,
 			ScheduleChanged: func() {
 				select {
@@ -162,6 +164,7 @@ func run(configPath string) (bool, error) {
 	}
 
 	go expireSessions(ctx, users)
+	go bank.Scheduled(ctx, log.Printf)
 	go maint.Scheduled(ctx, database, cfg.BackupDir, scheduleChanged, log.Printf)
 
 	errc := make(chan error, 1)

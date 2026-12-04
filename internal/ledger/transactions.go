@@ -297,6 +297,9 @@ func (s *Store) UpdateTransaction(ctx context.Context, actor audit.Actor, t Tran
 	if err := writeLines(ctx, tx, t); err != nil {
 		return Transaction{}, err
 	}
+	if err := absorbTransferSide(ctx, tx, actor, t.ID, accountsOf(before)); err != nil {
+		return Transaction{}, err
+	}
 	after, err := getTransaction(ctx, tx, t.ID)
 	if err != nil {
 		return Transaction{}, err
