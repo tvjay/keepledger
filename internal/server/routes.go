@@ -85,6 +85,7 @@ func (s *Server) routes() []route {
 		{"POST", "/api/bank/transactions/{id}/undo", adminOnly, s.undoDownload},
 
 		{"GET", "/api/rules", loggedIn, s.listRules},
+		{"GET", "/api/rules/history", adminOnly, s.ruleHistory},
 		{"POST", "/api/rules", adminOnly, s.createRule},
 		{"PUT", "/api/rules/order", adminOnly, s.reorderRules},
 		{"POST", "/api/rules/preview", adminOnly, s.previewRules},

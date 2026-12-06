@@ -631,3 +631,42 @@ func (s *Store) ApplyRules(ctx context.Context, actor audit.Actor, ids []int64, 
 	}
 	return len(changes), tx.Commit()
 }
+
+// RuleHistoryItem is a download that was recorded, and how: the bank's
+// description with the payee and category it ended up with. Suggested rules
+// are found by grouping these.
+type RuleHistoryItem struct {
+	Description string `json:"description"`
+	Payee       string `json:"payee"`
+	CategoryID  int64  `json:"category_id"`
+}
+
+// maxRuleHistory bounds how much history suggestions look at (newest first).
+const maxRuleHistory = 5000
+
+// RuleHistory lists recorded downloads that are one account line and one
+// category, newest first.
+func (s *Store) RuleHistory(ctx context.Context) ([]RuleHistoryItem, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT b.description, t.payee, p.category_id
+		FROM bank_transactions b
+		JOIN transactions t ON t.id = b.transaction_id
+		JOIN postings p ON p.transaction_id = t.id AND p.category_id IS NOT NULL
+		WHERE b.state IN ('added', 'matched') AND t.kind = 'normal'
+		  AND (SELECT count(*) FROM postings q WHERE q.transaction_id = t.id) = 2
+		  AND EXISTS (SELECT 1 FROM postings q WHERE q.transaction_id = t.id AND q.account_id IS NOT NULL)
+		ORDER BY b.date DESC, b.id DESC LIMIT ?`, maxRuleHistory)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RuleHistoryItem{}
+	for rows.Next() {
+		var h RuleHistoryItem
+		if err := rows.Scan(&h.Description, &h.Payee, &h.CategoryID); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}

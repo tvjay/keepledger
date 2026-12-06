@@ -8,6 +8,7 @@ import { get, post, put } from '../api.js'
 import { ACCOUNT_TYPES, categoryDepth, centsToInput, formatCents, parseAmount } from '../money.js'
 import { formatTimestamp } from '../time.js'
 import NewCategory from './NewCategory.jsx'
+import { merchantKey } from '../ruleSuggest.js'
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -194,15 +195,29 @@ function Waiting({ list, ...props }) {
     const payee = edit.payee ?? d.payee
     const target = edit.target ?? (d.category_id ? `c${d.category_id}` : d.transfer_account_id ? `a${d.transfer_account_id}` : '')
     const asNew = edit.asNew ?? false // add it even though a match was found
-    return { d, payee, target, asNew, matching: Boolean(d.match) && !asNew }
+    const remember = edit.remember ?? false // also make a rule from this one
+    const match = edit.match ?? merchantKey(d.description)
+    return { d, payee, target, asNew, remember, match, matching: Boolean(d.match) && !asNew }
   })
   const matched = rows.filter((r) => r.matching)
   const unmatched = rows.filter((r) => !r.matching)
   const uncategorized = unmatched.filter((r) => r.target === '').length
 
+  // The rule that makes a row's choices automatic next time.
+  const ruleFor = ({ d, payee, target, match }) => ({
+    name: '',
+    enabled: true,
+    match_all: true,
+    conditions: [{ field: 'description', op: 'contains', text: match.trim(), number: 0 }],
+    set_payee: payee.trim() && payee !== d.description ? payee.trim() : '',
+    category_id: target.startsWith('c') ? Number(target.slice(1)) : null,
+    transfer_account_id: target.startsWith('a') ? Number(target.slice(1)) : null,
+    stop: false,
+  })
+
   const accept = (some) =>
-    run(() =>
-      post('/api/bank/accept', {
+    run(async () => {
+      await post('/api/bank/accept', {
         matches: some.filter((r) => r.matching).map((r) => ({ id: r.d.id, transaction_id: r.d.match.transaction_id })),
         adds: some
           .filter((r) => !r.matching)
@@ -213,8 +228,21 @@ function Waiting({ list, ...props }) {
             category_id: target.startsWith('c') ? Number(target.slice(1)) : null,
             transfer_account_id: target.startsWith('a') ? Number(target.slice(1)) : null,
           })),
-      }),
-    )
+      })
+      // Rules after the add, so a rule that can't be saved doesn't undo it.
+      const made = new Set()
+      for (const r of some.filter((r) => r.remember && !r.matching && r.match.trim())) {
+        const rule = ruleFor(r)
+        const key = JSON.stringify(rule)
+        if (made.has(key)) continue
+        made.add(key)
+        try {
+          await post('/api/rules', rule)
+        } catch (err) {
+          throw new Error(`Added, but the rule for “${r.match}” wasn't saved: ${err.message}`)
+        }
+      }
+    })
   const addAll = () => {
     const parts = []
     if (unmatched.length > 0) {
@@ -282,7 +310,7 @@ function Waiting({ list, ...props }) {
   )
 }
 
-function Row({ d, payee, target, asNew, matching, accountName, change, accept, accounts, categories, isAdmin, busy, run, onChanged }) {
+function Row({ d, payee, target, asNew, remember, match, matching, accountName, change, accept, accounts, categories, isAdmin, busy, run, onChanged }) {
   const [adding, setAdding] = useState(false)
   const dismiss = () => run(() => post(`/api/bank/transactions/${d.id}/dismiss`))
 
@@ -345,7 +373,29 @@ function Row({ d, payee, target, asNew, matching, accountName, change, accept, a
                   onCancel={() => setAdding(false)}
                 />
               )}
-              {d.rule && <div className="muted small-note">Rule: {d.rule}</div>}
+              {d.rule ? (
+                <div className="muted small-note">Rule: {d.rule}</div>
+              ) : (
+                <div className="bank-remember">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      disabled={!target && (!payee.trim() || payee === d.description)}
+                      onChange={(e) => change({ remember: e.target.checked })}
+                    />{' '}
+                    Remember: do this for every description containing
+                  </label>
+                  {remember && (
+                    <input
+                      aria-label="Description contains"
+                      value={match}
+                      maxLength="200"
+                      onChange={(e) => change({ match: e.target.value })}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           )
         )}

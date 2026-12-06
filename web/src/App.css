@@ -1869,3 +1869,12 @@ tr.checked td {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+.bank-remember {
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+}
+.bank-remember input[type='text'],
+.bank-remember input:not([type]) {
+  margin-top: 0.25rem;
+}

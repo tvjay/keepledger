@@ -5,6 +5,9 @@ package ledger
 import (
 	"context"
 	"testing"
+	"time"
+
+	"github.com/tvjay/keepledger/internal/simplefin"
 )
 
 func TestRulesEvaluate(t *testing.T) {
@@ -89,5 +92,39 @@ func TestRulesStoreAndApply(t *testing.T) {
 	}
 	if err := s.DeleteRule(ctx, actor, r.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRuleHistory(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newStore(t)
+	acct := mustAccount(t, s, "Checking", "checking", 0).ID
+	cat := mustCategory(t, s, "Coffee", "expense", nil).ID
+	if _, err := s.SaveDownload(ctx, []simplefin.Account{{
+		ConnectionID: "c", ID: "1", Name: "Checking", Currency: "USD", BalanceDate: time.Now(),
+		Transactions: []simplefin.Transaction{
+			{ID: "a", Posted: time.Now(), Amount: -450, Description: "DEBIT CARD PURCHASE AT DUNKIN #1, TOLEDO"},
+			{ID: "b", Posted: time.Now(), Amount: -300, Description: "DEBIT CARD PURCHASE AT SHEETZ"},
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	banks, _ := s.BankAccounts(ctx)
+	if err := s.SetBankAccount(ctx, actor, banks[0].ID, &acct, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	review, _ := s.BankReview(ctx)
+	for _, d := range review.Waiting {
+		o := AddDownloadOptions{Payee: "Shop"}
+		if d.Amount == -450 {
+			o = AddDownloadOptions{Payee: "Dunkin", CategoryID: &cat}
+		}
+		if _, err := s.AddDownload(ctx, actor, d.ID, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := s.RuleHistory(ctx)
+	if err != nil || len(h) != 1 || h[0].Payee != "Dunkin" || h[0].CategoryID != cat || h[0].Description == "" {
+		t.Errorf("history: %+v %v", h, err)
 	}
 }

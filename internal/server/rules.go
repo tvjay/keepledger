@@ -81,3 +81,8 @@ func (s *Server) applyRules(w http.ResponseWriter, r *http.Request, u *auth.User
 	}
 	return map[string]int{"changed": n}, nil
 }
+
+// ruleHistory is what the Rules page groups to suggest rules.
+func (s *Server) ruleHistory(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	return s.ledger.RuleHistory(r.Context())
+}

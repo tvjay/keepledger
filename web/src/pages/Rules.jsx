@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { del, get, post, put } from '../api.js'
 import { categoryDepth, centsToInput, formatCents, parseAmount } from '../money.js'
+import { merchantKey } from '../ruleSuggest.js'
 
 const TEXT_OPS = [
   ['contains', 'contains'],
@@ -205,6 +206,8 @@ export default function Rules({ categories, accounts, isAdmin }) {
           }}
         />
       )}
+
+      {isAdmin && rules && !editing && <Suggestions rules={rules} categories={categories} onCreated={load} />}
 
       {isAdmin && rules && rules.length > 0 && <RunRules />}
     </>
@@ -514,6 +517,145 @@ function RunRules() {
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+// A merchant needs this many recorded downloads, nearly all in one
+// category, before a rule is suggested.
+const MIN_SEEN = 3
+const MIN_SHARE = 0.8
+
+// suggest groups the recorded downloads by merchant and proposes a rule for
+// each that was always handled the same way, unless a rule already covers it.
+function suggest(history, rules) {
+  const groups = new Map()
+  for (const h of history) {
+    const key = merchantKey(h.description).toUpperCase()
+    if (!key) continue
+    const g = groups.get(key) ?? { match: merchantKey(h.description), n: 0, cats: new Map(), payees: new Map() }
+    g.n++
+    g.cats.set(h.category_id, (g.cats.get(h.category_id) ?? 0) + 1)
+    if (h.payee) g.payees.set(h.payee, (g.payees.get(h.payee) ?? 0) + 1)
+    groups.set(key, g)
+  }
+  const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]
+  const covered = (key) =>
+    rules.some((r) =>
+      r.conditions.some((c) => {
+        if (c.field !== 'description') return false
+        const t = c.text.toUpperCase()
+        return key.includes(t) || t.includes(key)
+      }),
+    )
+  const out = []
+  for (const [key, g] of groups) {
+    if (g.n < MIN_SEEN || covered(key)) continue
+    const [category, seen] = top(g.cats)
+    if (seen / g.n < MIN_SHARE) continue
+    const [payee, payeeSeen] = g.payees.size ? top(g.payees) : ['', 0]
+    out.push({
+      key,
+      match: g.match,
+      n: g.n,
+      category_id: category,
+      set_payee: payee && payeeSeen / g.n >= 0.6 ? payee : '',
+    })
+  }
+  return out.sort((a, b) => b.n - a.n)
+}
+
+// Suggestions offers rules for merchants that were always recorded the same
+// way, one click to make them.
+function Suggestions({ rules, categories, onCreated }) {
+  const [history, setHistory] = useState(null)
+  const [picked, setPicked] = useState(new Set())
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    get('/api/rules/history')
+      .then(setHistory)
+      .catch((err) => setError(err.message))
+  }, [rules])
+
+  const list = history ? suggest(history, rules) : []
+  const keys = list.map((x) => x.key).join('|')
+  useEffect(() => {
+    setPicked(new Set(keys ? keys.split('|') : []))
+  }, [keys])
+
+  if (!history || list.length === 0) return error ? <p className="error">{error}</p> : null
+
+  const create = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      for (const x of list.filter((x) => picked.has(x.key))) {
+        await post('/api/rules', {
+          name: '',
+          enabled: true,
+          match_all: true,
+          conditions: [{ field: 'description', op: 'contains', text: x.match, number: 0 }],
+          set_payee: x.set_payee,
+          category_id: x.category_id,
+          transfer_account_id: null,
+          stop: false,
+        })
+      }
+    } catch (err) {
+      setError(err.message)
+    }
+    setBusy(false)
+    onCreated()
+  }
+
+  const toggle = (key) =>
+    setPicked((p) => {
+      const next = new Set(p)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+
+  return (
+    <div className="card">
+      <h2>Suggested rules</h2>
+      <p className="muted">
+        You've handled these the same way every time. Tick the ones to make automatic.
+      </p>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th />
+              <th>When the description contains</th>
+              <th>Set payee</th>
+              <th>Set category</th>
+              <th className="num">Seen</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((x) => (
+              <tr key={x.key}>
+                <td>
+                  <input type="checkbox" aria-label="Make this rule" checked={picked.has(x.key)} onChange={() => toggle(x.key)} />
+                </td>
+                <td>{x.match}</td>
+                <td>{x.set_payee || <span className="muted">(keep as is)</span>}</td>
+                <td>{categories.find((c) => c.id === x.category_id)?.full_name ?? '?'}</td>
+                <td className="num">{x.n}×</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="actions">
+        <button type="button" onClick={create} disabled={busy || picked.size === 0}>
+          {busy ? 'Creating…' : `Make ${picked.size} rule${picked.size === 1 ? '' : 's'}`}
+        </button>
+      </div>
     </div>
   )
 }
