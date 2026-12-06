@@ -33,7 +33,6 @@ export default function Bank({ accounts, categories, isAdmin, onChanged }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [days, setDays] = useState(30)
 
   const load = useCallback(
     () =>
@@ -91,8 +90,7 @@ export default function Bank({ accounts, categories, isAdmin, onChanged }) {
           {last ? `Last synced ${formatTimestamp(last.at)}.` : 'Not synced yet.'}{' '}
           {isAdmin && (
             <>
-              <DaysSelect days={days} setDays={setDays} disabled={busy} />{' '}
-              <button className="secondary" disabled={busy} onClick={() => run(() => post('/api/bank/sync', { days }))}>
+              <button className="secondary" disabled={busy} onClick={() => run(() => post('/api/bank/sync'))}>
                 {busy ? 'Working…' : 'Sync now'}
               </button>
             </>
@@ -193,7 +191,7 @@ function Waiting({ list, ...props }) {
   const rows = list.map((d) => {
     const edit = edits[d.id] ?? {}
     const payee = edit.payee ?? d.payee
-    const target = edit.target ?? (d.category_id ? `c${d.category_id}` : '')
+    const target = edit.target ?? (d.category_id ? `c${d.category_id}` : d.transfer_account_id ? `a${d.transfer_account_id}` : '')
     const asNew = edit.asNew ?? false // add it even though a match was found
     return { d, payee, target, asNew, matching: Boolean(d.match) && !asNew }
   })
@@ -346,6 +344,7 @@ function Row({ d, payee, target, asNew, matching, accountName, change, accept, a
                   onCancel={() => setAdding(false)}
                 />
               )}
+              {d.rule && <div className="muted small-note">Rule: {d.rule}</div>}
             </div>
           )
         )}

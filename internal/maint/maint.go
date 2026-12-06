@@ -58,8 +58,13 @@ func Check(ctx context.Context, d *sql.DB) (CheckResult, error) {
 // (after the schedule is saved) makes it reread the schedule.
 func Scheduled(ctx context.Context, d *sql.DB, dir string, changed <-chan struct{}, logf func(string, ...any)) {
 	var last time.Time
-	if files, err := backup.List(dir); err == nil && len(files) > 0 {
-		last = files[0].Time
+	if files, err := backup.List(dir); err == nil {
+		for _, f := range files {
+			if backup.ScopeOfReason(f.Reason) == backup.ScopeAll {
+				last = f.Time
+				break
+			}
+		}
 	}
 	for {
 		s, err := LoadSchedule(ctx, d)
@@ -167,7 +172,11 @@ func RequestRestore(ctx context.Context, dataDir, backupDir, name string, actor 
 	if err != nil {
 		return err
 	}
-	if err := backup.Verify(ctx, f.Path); err != nil {
+	verify := backup.Verify
+	if backup.ScopeOfReason(f.Reason) != backup.ScopeAll {
+		verify = backup.CheckPartRestorable
+	}
+	if err := verify(ctx, f.Path); err != nil {
 		return err
 	}
 	b, err := json.Marshal(restoreRequest{Backup: name, Actor: actor})
@@ -183,9 +192,10 @@ func RequestRestore(ctx context.Context, dataDir, backupDir, name string, actor 
 
 // Restored describes a restore applied at startup.
 type Restored struct {
-	Backup string      // the backup restored
-	Saved  string      // the backup of the database it replaced
-	Actor  audit.Actor // who asked for it
+	Backup string       // the backup restored
+	Scope  backup.Scope // what it held: everything, or one part
+	Saved  string       // the backup of the database it replaced
+	Actor  audit.Actor  // who asked for it
 }
 
 // ApplyPendingRestore restores the backup named by RequestRestore, if
@@ -225,10 +235,15 @@ func ApplyPendingRestore(ctx context.Context, dataDir, backupDir string) (*Resto
 			return nil, err
 		}
 	}
-	if err := backup.Restore(ctx, f.Path, dbPath); err != nil {
+	scope := backup.ScopeOfReason(f.Reason)
+	if scope == backup.ScopeAll {
+		if err := backup.Restore(ctx, f.Path, dbPath); err != nil {
+			return nil, err
+		}
+	} else if err := restorePart(ctx, dbPath, f.Path, scope); err != nil {
 		return nil, err
 	}
-	return &Restored{Backup: req.Backup, Saved: saved, Actor: req.Actor}, nil
+	return &Restored{Backup: req.Backup, Scope: scope, Saved: saved, Actor: req.Actor}, nil
 }
 
 // RecordRestore adds a restore to the (restored) database's audit log.
@@ -239,9 +254,49 @@ func RecordRestore(ctx context.Context, d *sql.DB, r *Restored) error {
 	}
 	defer tx.Rollback()
 	if err := audit.Record(ctx, tx, r.Actor, "restore", "backup", 0, nil, map[string]string{
-		"restored": r.Backup, "saved_current_as": filepath.Base(r.Saved),
+		"restored": r.Backup, "scope": string(r.Scope), "saved_current_as": filepath.Base(r.Saved),
 	}); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// restorePart puts one part of the database back from the backup at src.
+func restorePart(ctx context.Context, dbPath, src string, scope backup.Scope) error {
+	d, err := db.Open(dbPath)
+	if err != nil {
+		return fmt.Errorf("open the current database: %w", err)
+	}
+	defer d.Close()
+	return backup.RestorePart(ctx, d, src, scope)
+}
+
+// TryRestore says whether the named backup could be restored now. For a
+// part it rehearses the restore on a scratch copy of the live database, so
+// a restore that would be refused is refused before the server restarts,
+// where the person can read why. Whole backups need no rehearsal.
+func TryRestore(ctx context.Context, d *sql.DB, backupDir, name string) error {
+	f, err := Find(backupDir, name)
+	if err != nil {
+		return err
+	}
+	scope := backup.ScopeOfReason(f.Reason)
+	if scope == backup.ScopeAll {
+		return backup.Verify(ctx, f.Path)
+	}
+	dir, err := os.MkdirTemp(backupDir, ".try-restore-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	scratch := filepath.Join(dir, db.FileName)
+	if _, err := d.ExecContext(ctx, `VACUUM INTO ?`, scratch); err != nil {
+		return err
+	}
+	sd, err := db.Open(scratch)
+	if err != nil {
+		return err
+	}
+	defer sd.Close()
+	return backup.RestorePart(ctx, sd, f.Path, scope)
 }

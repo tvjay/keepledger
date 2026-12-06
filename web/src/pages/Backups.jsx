@@ -18,7 +18,25 @@ const REASONS = {
   'pre-deploy': 'Before a deploy',
 }
 
-const reasonLabel = (r) => REASONS[r] ?? (r || 'Backup')
+// What a backup holds. "all" is everything; the rest are parts that can be
+// backed up and restored on their own.
+const SCOPES = {
+  all: 'Everything',
+  transactions: 'Transactions',
+  categories: 'Categories',
+  invoices: 'Invoices',
+  rules: 'Automatic rules',
+}
+
+const SCOPE_HELP = {
+  all: 'Everything: accounts, transactions, categories, invoices, users and settings.',
+  transactions: 'Transactions with their splits, tags, reconciliations and import history. Not accounts or categories.',
+  categories: 'The category list, with its tax settings.',
+  invoices: 'Invoices, paid and unpaid.',
+  rules: 'The automatic transaction rules.',
+}
+
+const reasonLabel = (r) => REASONS[r] ?? (r?.startsWith('part-') ? 'Backed up from this page' : r || 'Backup')
 
 function formatSize(bytes) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
@@ -30,6 +48,7 @@ export default function Backups() {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [restoring, setRestoring] = useState(null) // backup chosen to restore
+  const [scope, setScope] = useState('all') // what Back up now copies
 
   const load = useCallback(() => {
     get('/api/backups')
@@ -43,7 +62,7 @@ export default function Backups() {
 
   const backupNow = () => {
     setBusy(true)
-    post('/api/backups')
+    post('/api/backups', { scope })
       .then((l) => {
         setList(l)
         setError(null)
@@ -79,6 +98,19 @@ export default function Backups() {
               : ''}{' '}
           The server also backs up before an upgrade changes the database.
         </p>
+        <div className="row">
+          <label>
+            Back up
+            <select value={scope} onChange={(e) => setScope(e.target.value)} disabled={busy}>
+              {Object.entries(SCOPES).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p className="muted small-note">{SCOPE_HELP[scope]}</p>
         <div className="actions">
           <button type="button" onClick={backupNow} disabled={busy}>
             {busy ? 'Backing up…' : 'Back up now'}
@@ -92,6 +124,7 @@ export default function Backups() {
               <thead>
                 <tr>
                   <th>When</th>
+                  <th>What</th>
                   <th>Why</th>
                   <th className="num">Size</th>
                   <th />
@@ -101,6 +134,7 @@ export default function Backups() {
                 {list.backups.map((b) => (
                   <tr key={b.name}>
                     <td>{formatTimestamp(b.time)}</td>
+                    <td>{SCOPES[b.scope] ?? 'Everything'}</td>
                     <td>{reasonLabel(b.reason)}</td>
                     <td className="num">{formatSize(b.size)}</td>
                     <td className="actions-cell">
@@ -279,10 +313,18 @@ function Restore({ backup, onCancel }) {
       <p>
         <strong>{formatTimestamp(backup.time)}</strong> ({reasonLabel(backup.reason).toLowerCase()})
       </p>
-      <p>
-        Everything goes back to how it was then: accounts, transactions, categories, <strong>and users and
-        passwords</strong>. Anything changed since is replaced.
-      </p>
+      {backup.scope === 'all' ? (
+        <p>
+          Everything goes back to how it was then: accounts, transactions, categories, <strong>and users and
+          passwords</strong>. Anything changed since is replaced.
+        </p>
+      ) : (
+        <p>
+          Only the <strong>{SCOPES[backup.scope].toLowerCase()}</strong> go back to how they were then; anything
+          changed in them since is replaced. Everything else stays as it is. If that would leave a record pointing at
+          something that's no longer there, nothing is restored.
+        </p>
+      )}
       <p className="muted">
         The current database is backed up first, so this can be undone by restoring that backup. keepledger restarts to
         do it; you may need to log in again.

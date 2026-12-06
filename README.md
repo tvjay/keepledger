@@ -73,7 +73,8 @@ Everything is done in the web UI, under **Settings**:
 
 - **Users:** add, rename and remove logins, and reset their passwords.
 - **Import:** Quicken QIF files, with a preview and undo.
-- **Backups:** list, download and delete backups, back up now, restore a backup, set the automatic backup schedule and how long backups are kept, and check the database (integrity, and that every transaction balances).
+- **Rules:** automatic transaction rules (if the description, amount, direction or account matches, then set the payee and category or transfer). Downloads on the Bank page are filled in by them, and they can be run over recorded transactions with a preview.
+- **Backups:** list, download and delete backups, back up now (everything, or just transactions, categories or invoices, each restorable on its own without touching the rest), restore a backup, set the automatic backup schedule and how long backups are kept, and check the database (integrity, and that every transaction balances).
 - **Preferences → Reset:** delete all financial data and start over (a backup is made first).
 
 The server backs up the database automatically, by default every night at 03:15 (server time), keeping 30 days and always at least the newest 7, in `/var/backups/keepledger`. Change the schedule and retention under **Settings → Backups**. Before a new version changes the database's structure, it backs up first. A restore restarts the server, which saves the current database as a `pre-restore` backup before replacing it.

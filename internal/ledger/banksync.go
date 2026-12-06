@@ -330,6 +330,10 @@ type BankDownload struct {
 	Match      *BankMatch `json:"match"`
 	Payee      string     `json:"payee"`
 	CategoryID *int64     `json:"category_id"`
+	// Set when an automatic rule filled in the payee, category or transfer
+	// above: the name of the rule or rules.
+	Rule              string `json:"rule"`
+	TransferAccountID *int64 `json:"transfer_account_id"`
 }
 
 // BankReview is what needs reviewing and what was handled lately.
@@ -477,11 +481,17 @@ func (s *Store) BankReview(ctx context.Context) (BankReview, error) {
 	if r.Waiting, err = waitingDownloads(ctx, s.db); err != nil {
 		return r, err
 	}
-	// Matched ones too, in case the match is turned down.
+	rules, err := listRules(ctx, s.db)
+	if err != nil {
+		return r, err
+	}
+	// Matched ones too, in case the match is turned down. What the rules say
+	// wins over what was used last time.
 	for i := range r.Waiting {
 		if err := suggestion(ctx, s.db, &r.Waiting[i]); err != nil {
 			return r, err
 		}
+		applyRulesToDownload(rules, &r.Waiting[i])
 	}
 	rows, err := s.db.QueryContext(ctx, bankDownloadSelect+
 		` WHERE b.state <> 'new' AND NOT `+waiting+` ORDER BY b.handled_at DESC, b.id DESC LIMIT 200`)

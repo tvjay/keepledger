@@ -56,14 +56,10 @@ func (s *Server) disconnectBank(w http.ResponseWriter, r *http.Request, u *auth.
 	return nil, s.bank.Disconnect(r.Context(), u.Actor())
 }
 
+// syncBank downloads what the bank offers for the usual reach. How far back
+// to go is chosen once, when connecting.
 func (s *Server) syncBank(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
-	var req struct {
-		Days int `json:"days"`
-	}
-	if err := decode(r, &req); err != nil {
-		return nil, err
-	}
-	return s.bank.Sync(r.Context(), u.Username, req.Days)
+	return s.bank.Sync(r.Context(), u.Username, 0)
 }
 
 func (s *Server) setBankAccount(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {

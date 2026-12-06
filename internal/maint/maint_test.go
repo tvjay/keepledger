@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,5 +146,112 @@ func TestRestoreOnStart(t *testing.T) {
 	}
 	if res, err := Check(ctx, d); err != nil || !res.OK {
 		t.Errorf("check: %+v %v", res, err)
+	}
+}
+
+func TestPartBackupAndRestore(t *testing.T) {
+	ctx := context.Background()
+	dataDir, backupDir := t.TempDir(), t.TempDir()
+	dbPath := filepath.Join(dataDir, db.FileName)
+	d, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string) {
+		t.Helper()
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(q string) (n int) {
+		t.Helper()
+		if err := d.QueryRowContext(ctx, q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	exec(`INSERT INTO users (username, password_hash, role) VALUES ('jay', 'secret-hash', 'admin')`)
+	exec(`INSERT INTO categories (name, kind) VALUES ('Consulting', 'income')`)
+	exec(`INSERT INTO invoices (number, client, issued_on, due_on, amount, category_id)
+		VALUES ('1', 'Acme', '2026-01-01', '2026-02-01', 10000, 1)`)
+
+	path, err := backup.CreatePart(ctx, d, backupDir, backup.ScopeInvoices, time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(filepath.Base(path), "-part-invoices.db") {
+		t.Errorf("name %s", path)
+	}
+	// The part holds the invoices and nothing else.
+	pd, err := db.OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inv, users, cats int
+	pd.QueryRowContext(ctx, `SELECT count(*) FROM invoices`).Scan(&inv)
+	pd.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&users)
+	pd.QueryRowContext(ctx, `SELECT count(*) FROM categories`).Scan(&cats)
+	pd.Close()
+	if inv != 1 || users != 0 || cats != 0 {
+		t.Errorf("part holds %d invoices, %d users, %d categories", inv, users, cats)
+	}
+	if files, _ := backup.List(backupDir); len(files) != 1 || backup.ScopeOfReason(files[0].Reason) != backup.ScopeInvoices {
+		t.Errorf("list %+v", files)
+	}
+
+	// Change the invoices and the categories; restoring the invoices part
+	// brings back only the invoices.
+	exec(`UPDATE invoices SET client = 'Changed'`)
+	exec(`INSERT INTO invoices (number, client, issued_on, due_on, amount) VALUES ('2', 'New', '2026-03-01', '2026-04-01', 500)`)
+	exec(`INSERT INTO categories (name, kind) VALUES ('Extra', 'income')`)
+	name := filepath.Base(path)
+	if err := TryRestore(ctx, d, backupDir, name); err != nil {
+		t.Fatalf("rehearsal: %v", err)
+	}
+	if count(`SELECT count(*) FROM invoices`) != 2 {
+		t.Fatal("the rehearsal changed the live database")
+	}
+	if err := RequestRestore(ctx, dataDir, backupDir, name, audit.System); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	r, err := ApplyPendingRestore(ctx, dataDir, backupDir)
+	if err != nil || r == nil || r.Scope != backup.ScopeInvoices {
+		t.Fatalf("apply: %+v %v", r, err)
+	}
+	d, err = db.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if n := count(`SELECT count(*) FROM invoices WHERE client = 'Acme'`); n != 1 || count(`SELECT count(*) FROM invoices`) != 1 {
+		t.Errorf("invoices not restored")
+	}
+	if count(`SELECT count(*) FROM categories`) != 2 || count(`SELECT count(*) FROM users`) != 1 {
+		t.Errorf("restoring a part changed other data")
+	}
+	if res, err := Check(ctx, d); err != nil || !res.OK {
+		t.Errorf("check: %+v %v", res, err)
+	}
+
+	// A part that would leave a dangling reference is refused before the
+	// restart: the categories part lacks "Later", which a posting uses. An
+	// invoice using it would only lose its category.
+	cat, err := backup.CreatePart(ctx, d, backupDir, backup.ScopeCategories, time.Now().Add(-30*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO categories (name, kind) VALUES ('Later', 'income')`)
+	exec(`INSERT INTO invoices (number, client, issued_on, due_on, amount, category_id) VALUES ('3', 'X', '2026-05-01', '2026-06-01', 100, 3)`)
+	if err := TryRestore(ctx, d, backupDir, filepath.Base(cat)); err != nil {
+		t.Errorf("an invoice losing its category was refused: %v", err)
+	}
+	exec(`INSERT INTO transactions (date) VALUES ('2026-05-02')`)
+	exec(`INSERT INTO postings (transaction_id, category_id, amount) VALUES (1, 3, 100)`)
+	if err := TryRestore(ctx, d, backupDir, filepath.Base(cat)); err == nil {
+		t.Error("a restore that orphans a posting was allowed")
+	}
+	if count(`SELECT count(*) FROM categories`) != 3 {
+		t.Error("a refused rehearsal changed the live database")
 	}
 }

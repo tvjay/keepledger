@@ -92,15 +92,22 @@ func List(dir string) ([]File, error) {
 }
 
 // Prune deletes backups older than keep, but always leaves the newest
-// minKeep. It returns the deleted paths.
+// minKeep whole backups. It returns the deleted paths.
 func Prune(dir string, keep time.Duration, minKeep int, now time.Time) ([]string, error) {
 	files, err := List(dir)
 	if err != nil {
 		return nil, err
 	}
 	var deleted []string
-	for i, f := range files {
-		if i < minKeep || now.Sub(f.Time) <= keep {
+	whole := 0 // whole backups seen so far; parts don't count toward minKeep
+	for _, f := range files {
+		if ScopeOfReason(f.Reason) == ScopeAll {
+			whole++
+			if whole <= minKeep {
+				continue
+			}
+		}
+		if now.Sub(f.Time) <= keep {
 			continue
 		}
 		if err := os.Remove(f.Path); err != nil {

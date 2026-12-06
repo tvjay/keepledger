@@ -11,12 +11,14 @@ import Users from './Users.jsx'
 import AuditLog from './AuditLog.jsx'
 import Import from './Import.jsx'
 import Backups from './Backups.jsx'
+import Rules from './Rules.jsx'
 
 // In the order shown, roughly by how often they're used: the data, then
 // your own settings, then administration. Read-only users see only those not
 // marked admin; the first tab they can see is the one Settings opens on.
 const TABS = [
   ['categories', 'Categories'],
+  ['rules', 'Rules', 'admin'],
   ['import', 'Import', 'admin'],
   ['backups', 'Backups', 'admin'],
   ['preferences', 'Preferences'],
@@ -25,7 +27,7 @@ const TABS = [
   ['audit', 'Audit log', 'admin'],
 ]
 
-export default function Settings({ tab, user, categories, onUserChanged, onChanged }) {
+export default function Settings({ tab, user, accounts, categories, onUserChanged, onChanged }) {
   const isAdmin = user.role === 'admin'
   const tabs = TABS.filter(([, , only]) => isAdmin || only !== 'admin')
   const available = tabs.map(([t]) => t)
@@ -44,6 +46,7 @@ export default function Settings({ tab, user, categories, onUserChanged, onChang
     )
   else if (current === 'categories')
     body = <Categories categories={categories} isAdmin={isAdmin} onChanged={onChanged} embedded />
+  else if (current === 'rules') body = <Rules categories={categories} accounts={accounts} isAdmin={isAdmin} />
   else if (current === 'users') body = <Users me={user} embedded />
   else if (current === 'import') body = <Import onChanged={onChanged} embedded />
   else if (current === 'backups') body = <Backups />

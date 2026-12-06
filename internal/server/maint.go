@@ -15,7 +15,7 @@ import (
 	"github.com/tvjay/keepledger/internal/maint"
 )
 
-// Settings > Backups: list, back up now, download, restore, and the
+// Settings > Backups: list, back up now (everything or one part), download, restore, and the
 // database check.
 
 type backupInfo struct {
@@ -23,10 +23,11 @@ type backupInfo struct {
 	Time   time.Time `json:"time"`
 	Reason string    `json:"reason"`
 	Size   int64     `json:"size"`
+	Scope  string    `json:"scope"` // "all", or the one part it holds
 }
 
 func toBackupInfo(f backup.File) backupInfo {
-	return backupInfo{Name: filepath.Base(f.Path), Time: f.Time, Reason: f.Reason, Size: f.Size}
+	return backupInfo{Name: filepath.Base(f.Path), Time: f.Time, Reason: f.Reason, Size: f.Size, Scope: string(backup.ScopeOfReason(f.Reason))}
 }
 
 type backupList struct {
@@ -49,8 +50,9 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request, u *auth.Use
 	zone, _ := now.Zone()
 	out := backupList{Backups: []backupInfo{}, Schedule: sched, ServerTZ: zone}
 	var last time.Time
-	for i, f := range files {
-		if i == 0 {
+	for _, f := range files {
+		// Only whole backups count toward the schedule.
+		if last.IsZero() && backup.ScopeOfReason(f.Reason) == backup.ScopeAll {
 			last = f.Time
 		}
 		out.Backups = append(out.Backups, toBackupInfo(f))
@@ -82,7 +84,19 @@ func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request, u *auth.Us
 }
 
 func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
-	if _, err := backup.Create(r.Context(), s.db, s.cfg.BackupDir, "manual", time.Now()); err != nil {
+	var req struct {
+		Scope string `json:"scope"` // all (the default), transactions, categories or invoices
+	}
+	if r.ContentLength != 0 {
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+	}
+	scope, err := backup.ParseScope(req.Scope)
+	if err != nil {
+		return nil, &auth.InputError{Msg: err.Error()}
+	}
+	if _, err := backup.CreatePart(r.Context(), s.db, s.cfg.BackupDir, scope, time.Now()); err != nil {
 		return nil, err
 	}
 	return s.listBackups(w, r, u)
@@ -150,7 +164,10 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, u *auth.U
 	if err := s.checkOwnPassword(r, u, req.CurrentPassword); err != nil {
 		return nil, err
 	}
-	err := maint.RequestRestore(r.Context(), s.cfg.DataDir, s.cfg.BackupDir, r.PathValue("name"), u.Actor())
+	err := maint.TryRestore(r.Context(), s.db, s.cfg.BackupDir, r.PathValue("name"))
+	if err == nil {
+		err = maint.RequestRestore(r.Context(), s.cfg.DataDir, s.cfg.BackupDir, r.PathValue("name"), u.Actor())
+	}
 	if err != nil && !errors.Is(err, maint.ErrNoBackup) {
 		err = &auth.InputError{Msg: "can't restore that backup: " + err.Error()}
 	}

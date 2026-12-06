@@ -29,7 +29,7 @@ func (s *Store) ClearAll(ctx context.Context, actor audit.Actor) (map[string]int
 		return int(n), nil
 	}
 	// Children before parents.
-	for _, table := range []string{"bank_transactions", "bank_accounts", "sync_runs", "invoices", "transaction_tags", "postings", "transactions", "reconciliations", "tags", "accounts"} {
+	for _, table := range []string{"rules", "bank_transactions", "bank_accounts", "sync_runs", "invoices", "transaction_tags", "postings", "transactions", "reconciliations", "tags", "accounts"} {
 		if _, err := del(table, `DELETE FROM `+table); err != nil {
 			return nil, err
 		}

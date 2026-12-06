@@ -121,7 +121,7 @@ function Shell({ user, onUserChanged, onLogout }) {
     // Old addresses (#/users, #/account, #/audit, #/import, #/categories) open the matching Settings tab.
     const tab = page === 'settings' ? arg : page === 'password' ? 'account' : page
     main = (
-      <Settings tab={tab} user={user} categories={categories} onUserChanged={onUserChanged} onChanged={reload} />
+      <Settings tab={tab} user={user} accounts={accounts} categories={categories} onUserChanged={onUserChanged} onChanged={reload} />
     )
   } else {
     main = <Overview accounts={accounts} isAdmin={isAdmin} showInvoices={!user.hide_invoices} />
