@@ -97,6 +97,7 @@ export default function Bank({ accounts, categories, isAdmin, onChanged }) {
           )}
         </p>
       )}
+      {connected && <DataAge accounts={status.accounts} />}
       {connected && isAdmin && (
         <p className="muted">
           Your bank may offer less. Anything dated before an account's Starting date, under Bank accounts, is not offered for
@@ -365,6 +366,29 @@ function Row({ d, payee, target, asNew, matching, accountName, change, accept, a
         )}
       </td>
     </tr>
+  )
+}
+
+// DataAge says how old SimpleFIN's copy of the bank's data is. Syncing only
+// fetches what SimpleFIN already has, and it refreshes from the bank about
+// once a day, so new transactions can't appear before it does.
+function DataAge({ accounts }) {
+  const times = accounts
+    .filter((a) => !a.ignored && a.balance_at)
+    .map((a) => new Date(a.balance_at))
+    .filter((d) => !Number.isNaN(d.getTime()))
+  if (times.length === 0) return null
+  const oldest = new Date(Math.min(...times.map((d) => d.getTime())))
+  const hours = Math.max(0, (Date.now() - oldest.getTime()) / 3600000)
+  const age = hours < 1 ? 'less than an hour' : hours < 48 ? `${Math.floor(hours)} hour${Math.floor(hours) === 1 ? '' : 's'}` : `${Math.floor(hours / 24)} days`
+  const stale = hours >= 30
+  return (
+    <p className={stale ? 'hint' : 'muted'}>
+      SimpleFIN last got your bank's data {age} ago ({formatTimestamp(oldest.toISOString())}).{' '}
+      {stale
+        ? "That's older than usual: SimpleFIN normally refreshes about once a day, and newer transactions can't appear here until it does. If it stays this old, check the connection in your SimpleFIN account."
+        : "Syncing here fetches what SimpleFIN already has; it refreshes from the bank about once a day, so very recent transactions may not be here yet."}
+    </p>
   )
 }
 

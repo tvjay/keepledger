@@ -43,15 +43,18 @@ const reviewable = waiting + ` AND a.ignored = 0 AND a.account_id IS NOT NULL
 
 // BankAccount is an account found at the bank.
 type BankAccount struct {
-	ID          int64   `json:"id"`
-	Org         string  `json:"org"`
-	Name        string  `json:"name"`
-	Currency    string  `json:"currency"`
-	Balance     int64   `json:"balance"`
-	BalanceDate string  `json:"balance_date"`
-	AccountID   *int64  `json:"account_id"`
-	Ignored     bool    `json:"ignored"`
-	ImportFrom  *string `json:"import_from"`
+	ID          int64  `json:"id"`
+	Org         string `json:"org"`
+	Name        string `json:"name"`
+	Currency    string `json:"currency"`
+	Balance     int64  `json:"balance"`
+	BalanceDate string `json:"balance_date"`
+	// BalanceAt is when SimpleFIN last got this account from the bank (UTC,
+	// RFC 3339), "" until the next download.
+	BalanceAt  string  `json:"balance_at"`
+	AccountID  *int64  `json:"account_id"`
+	Ignored    bool    `json:"ignored"`
+	ImportFrom *string `json:"import_from"`
 	// LedgerBalance is the mapped account's balance.
 	LedgerBalance *int64 `json:"ledger_balance"`
 	// OpeningBalance and OpeningDate suggest how to start a new account for
@@ -84,7 +87,8 @@ func (s *Store) BankAccounts(ctx context.Context) ([]BankAccount, error) {
 		       coalesce((SELECT min(b.date) FROM bank_transactions b
 		                 WHERE b.bank_account_id = a.id AND (a.import_from IS NULL OR b.date >= a.import_from)),
 		                a.balance_date),
-		       coalesce((SELECT min(b.date) FROM bank_transactions b WHERE b.bank_account_id = a.id), '')
+		       coalesce((SELECT min(b.date) FROM bank_transactions b WHERE b.bank_account_id = a.id), ''),
+		       a.balance_at
 		FROM bank_accounts a ORDER BY a.org COLLATE NOCASE, a.name COLLATE NOCASE, a.id`)
 	if err != nil {
 		return nil, err
@@ -97,7 +101,7 @@ func (s *Store) BankAccounts(ctx context.Context) ([]BankAccount, error) {
 		var from sql.NullString
 		var ledger int64
 		if err := rows.Scan(&a.ID, &a.Org, &a.Name, &a.Currency, &a.Balance, &a.BalanceDate, &acct, &a.Ignored,
-			&from, &ledger, &a.ToReview, &a.OpeningBalance, &a.OpeningDate, &a.FirstDate); err != nil {
+			&from, &ledger, &a.ToReview, &a.OpeningBalance, &a.OpeningDate, &a.FirstDate, &a.BalanceAt); err != nil {
 			return nil, err
 		}
 		if a.AccountID = ptrID(acct); a.AccountID != nil {
@@ -236,12 +240,12 @@ func (s *Store) SaveDownload(ctx context.Context, accounts []simplefin.Account) 
 		var id int64
 		var ignored bool
 		if err := tx.QueryRowContext(ctx, `
-			INSERT INTO bank_accounts (remote_conn, remote_id, org, name, currency, balance, balance_date)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO bank_accounts (remote_conn, remote_id, org, name, currency, balance, balance_date, balance_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (remote_conn, remote_id) DO UPDATE SET org = excluded.org, name = excluded.name,
-				currency = excluded.currency, balance = excluded.balance, balance_date = excluded.balance_date
+				currency = excluded.currency, balance = excluded.balance, balance_date = excluded.balance_date, balance_at = excluded.balance_at
 			RETURNING id, ignored`,
-			a.ConnectionID, a.ID, a.Org, a.Name, a.Currency, a.Balance, a.BalanceDate.Format(dateFormat)).
+			a.ConnectionID, a.ID, a.Org, a.Name, a.Currency, a.Balance, a.BalanceDate.Format(dateFormat), a.BalanceDate.UTC().Format(time.RFC3339)).
 			Scan(&id, &ignored); err != nil {
 			return 0, err
 		}
