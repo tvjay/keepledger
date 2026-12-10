@@ -89,7 +89,7 @@ func (s *Store) BankAccounts(ctx context.Context) ([]BankAccount, error) {
 		                a.balance_date),
 		       coalesce((SELECT min(b.date) FROM bank_transactions b WHERE b.bank_account_id = a.id), ''),
 		       a.balance_at
-		FROM bank_accounts a ORDER BY a.org COLLATE NOCASE, a.name COLLATE NOCASE, a.id`)
+		FROM bank_accounts a WHERE a.remote_conn <> 'file' ORDER BY a.org COLLATE NOCASE, a.name COLLATE NOCASE, a.id`)
 	if err != nil {
 		return nil, err
 	}

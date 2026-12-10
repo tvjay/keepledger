@@ -5,15 +5,10 @@
 // downloaded changes the books until it is accepted here.
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from '../api.js'
-import { ACCOUNT_TYPES, categoryDepth, centsToInput, formatCents, parseAmount } from '../money.js'
+import { ACCOUNT_TYPES, categoryLabel, centsToInput, formatCents, parseAmount, plural, toBase64 } from '../money.js'
 import { formatTimestamp } from '../time.js'
 import NewCategory from './NewCategory.jsx'
 import { merchantKey } from '../ruleSuggest.js'
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
-
-// Subcategories are indented with non-breaking spaces, which option text keeps.
-const categoryLabel = (c) => String.fromCharCode(160).repeat(categoryDepth(c) * 4) + c.name
 
 // DaysSelect chooses how far back a download reaches.
 function DaysSelect({ days, setDays, disabled }) {
@@ -34,6 +29,7 @@ export default function Bank({ accounts, categories, isAdmin, onChanged }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [importing, setImporting] = useState(false)
 
   const load = useCallback(
     () =>
@@ -80,31 +76,28 @@ export default function Bank({ accounts, categories, isAdmin, onChanged }) {
     <section>
       <h1>Bank</h1>
       <p className="muted">
-        Transactions downloaded through SimpleFIN. Nothing changes your accounts until it is accepted here.
+        Transactions downloaded through SimpleFIN or imported from a bank's file. Nothing changes your accounts until it is accepted here.
       </p>
       {error && <p className="error">{error}</p>}
 
       {!connected && (isAdmin ? <Connect {...props} /> : <p className="hint">No bank is connected.</p>)}
 
-      {connected && (
-        <p className="muted">
-          {last ? `Last synced ${formatTimestamp(last.at)}.` : 'Not synced yet.'}{' '}
+      {(connected || isAdmin) && (
+        <p className="muted bank-bar">
+          {connected && (last ? `Last synced ${formatTimestamp(last.at)}.` : 'Not synced yet.')}
+          {isAdmin && connected && (
+            <button className="secondary" disabled={busy} onClick={() => run(() => post('/api/bank/sync'))}>
+              {busy ? 'Working…' : 'Sync now'}
+            </button>
+          )}
           {isAdmin && (
-            <>
-              <button className="secondary" disabled={busy} onClick={() => run(() => post('/api/bank/sync'))}>
-                {busy ? 'Working…' : 'Sync now'}
-              </button>
-            </>
+            <button className="secondary" disabled={busy} onClick={() => setImporting(!importing)}>
+              {importing ? 'Close file import' : 'Import a file…'}
+            </button>
           )}
         </p>
       )}
       {connected && <DataAge accounts={status.accounts} />}
-      {connected && isAdmin && (
-        <p className="muted">
-          Your bank may offer less. Anything dated before an account's Starting date, under Bank accounts, is not offered for
-          review.
-        </p>
-      )}
       {last &&
         last.messages.map((m, i) => (
           <p key={i} className={last.ok ? 'hint' : 'error'}>
@@ -118,13 +111,15 @@ export default function Bank({ accounts, categories, isAdmin, onChanged }) {
         </p>
       )}
 
-      {status.accounts.length > 0 && (
+      {isAdmin && importing && <FileImport {...props} onClose={() => setImporting(false)} />}
+
+      {(status.accounts.length > 0 || review.waiting.length > 0 || review.handled.length > 0) && (
         <>
           <Waiting list={review.waiting} {...props} />
           <Handled list={review.handled} {...props} />
-          <BankAccounts {...props} />
         </>
       )}
+      {status.accounts.length > 0 && <BankAccounts {...props} />}
 
       {connected && isAdmin && (
         <p>
@@ -142,6 +137,116 @@ export default function Bank({ accounts, categories, isAdmin, onChanged }) {
         </p>
       )}
     </section>
+  )
+}
+
+// FileImport reads a file downloaded from a bank's website (OFX, QFX or CSV)
+// into the review list below. A preview says what it would add first.
+function FileImport({ accounts, busy, run, onClose }) {
+  const [accountId, setAccountId] = useState('')
+  const [file, setFile] = useState(null) // { name, base64 }
+  const [preview, setPreview] = useState(null)
+  const [error, setError] = useState(null)
+  const [working, setWorking] = useState(false)
+  const open = accounts.filter((a) => !a.closed)
+
+  const send = (f, id, dryRun) =>
+    post('/api/bank/import-file', { account_id: Number(id), filename: f.name, content_base64: f.base64, dry_run: dryRun })
+
+  const check = async (f, id) => {
+    setPreview(null)
+    setError(null)
+    if (!f || !id) return
+    setWorking(true)
+    try {
+      setPreview(await send(f, id, true))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setWorking(false)
+    }
+  }
+  const choose = async (e) => {
+    const picked = e.target.files?.[0]
+    e.target.value = ''
+    if (!picked) return
+    const f = { name: picked.name, base64: toBase64(await picked.arrayBuffer()) }
+    setFile(f)
+    check(f, accountId)
+  }
+  const pickAccount = (e) => {
+    setAccountId(e.target.value)
+    check(file, e.target.value)
+  }
+  const doImport = () =>
+    run(() => send(file, accountId, false)).then((ok) => {
+      if (ok) {
+        setFile(null)
+        setPreview(null)
+      }
+    })
+
+  return (
+    <div className="card">
+      <h2>Import a file from your bank</h2>
+      <p className="muted">
+        OFX, QFX or CSV (with column names such as Date, Description, Amount). The transactions join the list below for
+        review; ones already here are skipped.
+      </p>
+      <fieldset disabled={busy || working} className="row">
+        <label>
+          Into account
+          <select value={accountId} onChange={pickAccount}>
+            <option value="">Choose…</option>
+            {open.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="file-pick">
+          <input type="file" accept=".ofx,.qfx,.csv,.txt,text/csv" onChange={choose} />
+        </label>
+      </fieldset>
+      {working && <p className="muted">Reading…</p>}
+      {error && <p className="error">{error}</p>}
+      {preview && (
+        <>
+          <p>
+            {plural(preview.total, 'transaction')} in {file.name}: <strong>{preview.new} new</strong>
+            {preview.new > 0 && ` (${preview.first} to ${preview.last})`}, {preview.already} already here.
+          </p>
+          {preview.sample.length > 0 && (
+            <table>
+              <tbody>
+                {preview.sample.map((r) => (
+                  <tr key={r.id}>
+                    <td className="nowrap">{r.date}</td>
+                    <td>{r.description}</td>
+                    <td className="num">{money(r.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <div className="actions">
+            <button disabled={busy || preview.new === 0} onClick={doImport}>
+              Add {plural(preview.new, 'transaction')} to review
+            </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                setFile(null)
+                setPreview(null)
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -449,6 +554,11 @@ function BankAccounts({ bankAccounts, ...props }) {
   return (
     <>
       <h2>Bank accounts</h2>
+      {props.isAdmin && (
+        <p className="muted">
+          Your bank may offer less. Anything dated before an account's Starting date is not offered for review.
+        </p>
+      )}
       <div className="table-wrap">
         <table>
           <thead>

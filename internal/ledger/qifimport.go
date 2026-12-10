@@ -694,6 +694,9 @@ func (im *qifImporter) insert(p *planned) error {
 			t.TaxDeductible = true
 		}
 	}
+	if err := checkOpen(im.ctx, im.tx, t.Date); err != nil {
+		return err
+	}
 	res, err := im.tx.ExecContext(im.ctx,
 		`INSERT INTO transactions (date, payee, memo, check_number, kind, tax_deductible, import_batch_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		t.Date, t.Payee, t.Memo, t.CheckNumber, t.Kind, t.TaxDeductible, im.batch)
@@ -785,6 +788,15 @@ func (s *Store) UndoImport(ctx context.Context, actor audit.Actor, id int64) (ma
 	}
 
 	counts := map[string]int{}
+	var oldest string
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(min(date), '') FROM transactions WHERE import_batch_id = ?`, id).Scan(&oldest); err != nil {
+		return nil, err
+	}
+	if oldest != "" {
+		if err := checkOpen(ctx, tx, oldest); err != nil {
+			return nil, err
+		}
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM transactions WHERE import_batch_id = ?`, id)
 	if err != nil {
 		return nil, err

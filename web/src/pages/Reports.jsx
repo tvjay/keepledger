@@ -7,12 +7,16 @@ import { accountTypeLabel, formatCents, isoDate, today } from '../money.js'
 import Trends from './Trends.jsx'
 import SpendingChart from './SpendingChart.jsx'
 import TaxDeductions from './TaxDeductions.jsx'
+import Payees from './Payees.jsx'
+import Export from './Export.jsx'
 import { PrintButton } from '../print.jsx'
 
 const TABS = [
   ['trends', 'Trends'],
   ['spending', 'Spending'],
+  ['payees', 'Payees'],
   ['taxes', 'Taxes'],
+  ['export', 'Export'],
 ]
 
 export default function Reports({ tab }) {
@@ -20,6 +24,8 @@ export default function Reports({ tab }) {
 
   let body
   if (current === 'spending') body = <IncomeExpense showSpending printable />
+  else if (current === 'payees') body = <Payees />
+  else if (current === 'export') body = <Export />
   else if (current === 'taxes') body = <TaxDeductions />
   else
     body = (

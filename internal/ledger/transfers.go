@@ -36,6 +36,10 @@ func absorbTransferSide(ctx context.Context, tx *sql.Tx, actor audit.Actor, id i
 	if accounts < 2 || t.Kind != KindNormal {
 		return nil
 	}
+	lock, err := lockedThrough(ctx, tx)
+	if err != nil {
+		return err
+	}
 	for _, p := range t.Postings {
 		if p.AccountID == nil || before[*p.AccountID] || p.Status == StatusReconciled {
 			continue
@@ -47,13 +51,13 @@ func absorbTransferSide(ctx context.Context, tx *sql.Tx, actor audit.Actor, id i
 			FROM transactions o JOIN postings p ON p.transaction_id = o.id
 			WHERE p.account_id = ?1 AND p.amount = ?2 AND o.id <> ?3 AND o.kind = 'normal'
 			  AND o.date BETWEEN date(?4, ?5) AND date(?4, ?6)
-			  AND p.status <> 'reconciled'
+			  AND p.status <> 'reconciled' AND o.date > ?7
 			  AND (SELECT count(*) FROM postings x WHERE x.transaction_id = o.id) = 2
 			  AND EXISTS (SELECT 1 FROM postings x WHERE x.transaction_id = o.id
 			              AND x.account_id IS NULL AND x.category_id IS NULL)
 			  AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.payment_transaction_id = o.id)
 			ORDER BY abs(julianday(o.date) - julianday(?4)), o.id LIMIT 1`,
-			*p.AccountID, p.Amount, id, t.Date, daysModifier(-matchDays), daysModifier(matchDays)).
+			*p.AccountID, p.Amount, id, t.Date, daysModifier(-matchDays), daysModifier(matchDays), lock).
 			Scan(&other, &status, &memo)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue

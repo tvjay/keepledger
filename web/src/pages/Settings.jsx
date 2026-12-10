@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Settings. The version is at the foot of the sidebar.
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { post } from '../api.js'
 import { allTimeZones, browserTimeZone, COMMON_TIME_ZONES, formatTimestamp } from '../time.js'
 import { DangerConfirm } from '../confirm.jsx'
@@ -12,6 +12,7 @@ import AuditLog from './AuditLog.jsx'
 import Import from './Import.jsx'
 import Backups from './Backups.jsx'
 import Rules from './Rules.jsx'
+import CloseBooks from './CloseBooks.jsx'
 
 // In the order shown, roughly by how often they're used: the data, then
 // your own settings, then administration. Read-only users see only those not
@@ -20,6 +21,7 @@ const TABS = [
   ['categories', 'Categories'],
   ['rules', 'Rules', 'admin'],
   ['import', 'Import', 'admin'],
+  ['books', 'Close books', 'admin'],
   ['backups', 'Backups', 'admin'],
   ['preferences', 'Preferences'],
   ['account', 'Your account'],
@@ -49,6 +51,7 @@ export default function Settings({ tab, user, accounts, categories, onUserChange
   else if (current === 'rules') body = <Rules categories={categories} accounts={accounts} isAdmin={isAdmin} />
   else if (current === 'users') body = <Users me={user} embedded />
   else if (current === 'import') body = <Import onChanged={onChanged} embedded />
+  else if (current === 'books') body = <CloseBooks />
   else if (current === 'backups') body = <Backups />
   else if (current === 'audit') body = <AuditLog embedded />
   else body = <Account user={user} onUserChanged={onUserChanged} embedded />
@@ -70,20 +73,26 @@ export default function Settings({ tab, user, accounts, categories, onUserChange
   )
 }
 
+// Clock ticks on its own so the rest of the form doesn't re-render each second.
+function Clock({ tz }) {
+  const [now, setNow] = useState(() => new Date().toISOString())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date().toISOString()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return formatTimestamp(now, tz)
+}
+
 function Preferences({ user, onUserChanged }) {
   const [tz, setTz] = useState(user.time_zone)
   const [error, setError] = useState(null)
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [now, setNow] = useState(() => new Date().toISOString())
 
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date().toISOString()), 1000)
-    return () => clearInterval(t)
+  const others = useMemo(() => {
+    const common = new Set(COMMON_TIME_ZONES.map(([z]) => z))
+    return allTimeZones().filter((z) => !common.has(z))
   }, [])
-
-  const common = new Set(COMMON_TIME_ZONES.map(([z]) => z))
-  const others = allTimeZones().filter((z) => !common.has(z))
 
   const save = (e) => {
     e.preventDefault()
@@ -128,7 +137,7 @@ function Preferences({ user, onUserChanged }) {
             </select>
           </label>
         </div>
-        <p className="muted small-note">Right now there: {formatTimestamp(now, tz || browserTimeZone())}</p>
+        <p className="muted small-note">Right now there: <Clock tz={tz || browserTimeZone()} /></p>
       </fieldset>
       {error && <p className="error">{error}</p>}
       {saved && <p className="notice">Saved.</p>}

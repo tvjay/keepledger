@@ -34,6 +34,9 @@ func (s *Store) SetCategory(ctx context.Context, actor audit.Actor, ids []int64,
 		if err != nil {
 			return err
 		}
+		if err := checkOpen(ctx, tx, before.Date); err != nil {
+			return err
+		}
 		var other *Posting
 		accounts := 0
 		for i := range before.Postings {

@@ -46,6 +46,9 @@ func (s *Store) ClearAll(ctx context.Context, actor audit.Actor) (map[string]int
 			break
 		}
 	}
+	if _, err := del("settings", `DELETE FROM settings WHERE key = '`+lockKey+`'`); err != nil {
+		return nil, err
+	}
 	if _, err := del("import_batches", `DELETE FROM import_batches`); err != nil {
 		return nil, err
 	}

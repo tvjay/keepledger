@@ -507,28 +507,23 @@ func (s *Store) planRules(ctx context.Context, q queryer, ids []int64, onlyUncat
 		catName[c.ID] = c.FullName
 	}
 	if ids == nil {
-		rows, err := q.QueryContext(ctx, `SELECT id FROM transactions WHERE kind = 'normal' ORDER BY date, id`)
+		ids, err = queryIDs(ctx, q, `SELECT id FROM transactions WHERE kind = 'normal' ORDER BY date, id`)
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			ids = append(ids, id)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		rows.Close()
 	}
 	changes := []RuleChange{}
+	lock, err := lockedThrough(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	for _, id := range ids {
 		t, err := getTransaction(ctx, q, id)
 		if err != nil {
 			return nil, err
+		}
+		if openAfter(lock, t.Date) != nil {
+			continue // in a closed period
 		}
 		subj, other, ok := simpleSubject(t)
 		if !ok {
@@ -669,4 +664,22 @@ func (s *Store) RuleHistory(ctx context.Context) ([]RuleHistoryItem, error) {
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// queryIDs runs a query that returns one integer column and collects it.
+func queryIDs(ctx context.Context, q queryer, query string) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

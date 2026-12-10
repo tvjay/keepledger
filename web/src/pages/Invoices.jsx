@@ -4,13 +4,12 @@
 // until marked paid, which records the deposit.
 import { useCallback, useEffect, useState } from 'react'
 import { del, get, post, put, useGet } from '../api.js'
-import { categoryDepth, centsToInput, formatCents, isoDate, parseAmount, today } from '../money.js'
+import { categoryLabel, plural, centsToInput, formatCents, isoDate, parseAmount, today } from '../money.js'
 
 // daysUntil("2026-12-01") is how many days from today that is; negative
 // once it has passed.
 const daysUntil = (date) => Math.round((Date.parse(date) - Date.parse(today())) / 86400000)
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 function dueLabel(invoice) {
   const days = daysUntil(invoice.due_on)
@@ -28,10 +27,6 @@ function addDays(date, n) {
 }
 
 const TERMS_DAYS = 30
-
-// Subcategories are indented under their parent with non-breaking spaces,
-// which option text keeps.
-const categoryLabel = (c) => String.fromCharCode(160).repeat(categoryDepth(c) * 4) + c.name
 
 export default function Invoices({ accounts, categories, isAdmin, onChanged }) {
   const [invoices, setInvoices] = useState(null)

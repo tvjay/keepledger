@@ -327,10 +327,17 @@ func markDeductible(ctx context.Context, tx *sql.Tx, actor audit.Actor, category
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	lock, err := lockedThrough(ctx, tx)
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
 		before, err := getTransaction(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if openAfter(lock, before.Date) != nil {
+			continue // in a closed period
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE transactions SET tax_deductible = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`, id); err != nil {

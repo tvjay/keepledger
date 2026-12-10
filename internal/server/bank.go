@@ -3,9 +3,13 @@
 package server
 
 import (
+	"encoding/base64"
 	"net/http"
+	"path/filepath"
+	"strings"
 
 	"github.com/tvjay/keepledger/internal/auth"
+	"github.com/tvjay/keepledger/internal/bankfile"
 	"github.com/tvjay/keepledger/internal/banksync"
 	"github.com/tvjay/keepledger/internal/ledger"
 )
@@ -138,4 +142,32 @@ func (s *Server) undoDownload(w http.ResponseWriter, r *http.Request, u *auth.Us
 		return nil, err
 	}
 	return nil, s.ledger.UndoDownload(r.Context(), u.Actor(), id)
+}
+
+// importBankFile reads a bank's OFX/QFX/CSV download into an account's
+// downloads, to be reviewed on the Bank page. With dry_run it only says what
+// it would do.
+func (s *Server) importBankFile(w http.ResponseWriter, r *http.Request, u *auth.User) (any, error) {
+	var req struct {
+		AccountID     int64  `json:"account_id"`
+		Filename      string `json:"filename"`
+		ContentBase64 string `json:"content_base64"`
+		DryRun        bool   `json:"dry_run"`
+	}
+	if err := decode(r, &req); err != nil {
+		return nil, err
+	}
+	data, err := base64.StdEncoding.DecodeString(req.ContentBase64)
+	if err != nil {
+		return nil, errBadRequest{"file content is not valid base64"}
+	}
+	name := filepath.Base(strings.ReplaceAll(req.Filename, `\`, "/"))
+	if len(data) == 0 {
+		return nil, &ledger.InputError{Msg: name + " is empty"}
+	}
+	rows, err := bankfile.Parse(data)
+	if err != nil {
+		return nil, &ledger.InputError{Msg: "can't read " + name + ": " + err.Error()}
+	}
+	return s.ledger.ImportBankFile(r.Context(), u.Actor(), req.AccountID, name, rows, req.DryRun)
 }

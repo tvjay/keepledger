@@ -52,6 +52,12 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
   const [newestFirst, setNewestFirst] = useState(loadNewestFirst)
   const [sort, setSort] = useState(null) // null for by date, or { by, dir: 1 up, -1 down }
   const [selected, setSelected] = useState(() => new Set()) // transaction IDs
+  const [closedThrough, setClosedThrough] = useState('') // books closed through this date
+  useEffect(() => {
+    get('/api/books')
+      .then((b) => setClosedThrough(b.closed_through))
+      .catch(() => {})
+  }, [])
 
   const load = useCallback(() => {
     get(`/api/accounts/${accountId}/register`)
@@ -196,6 +202,12 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
         </div>
       )}
 
+      {closedThrough && (
+        <p className="hint">
+          The books are closed through {closedThrough}: transactions up to then can’t be added, changed or deleted.
+          {isAdmin && <> <a href="#/settings/books">Close books</a></>}
+        </p>
+      )}
       <div className="toolbar">
         <input
           type="search"
@@ -203,6 +215,9 @@ export default function Register({ accountId, accounts, categories, isAdmin, onC
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
+        <a className="button secondary" href={`/api/accounts/${accountId}/register.csv`} download>
+          Download CSV
+        </a>
         {isAdmin && (
           <>
             <button onClick={() => setEditing('new')}>New transaction</button>

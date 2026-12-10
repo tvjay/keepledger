@@ -121,7 +121,7 @@ func (s *Server) api(rt route) http.Handler {
 				return
 			}
 			limit := int64(maxBodyBytes)
-			if strings.HasPrefix(rt.path, "/api/import/") {
+			if strings.HasPrefix(rt.path, "/api/import/") || rt.path == "/api/bank/import-file" {
 				limit = maxImportBytes
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -158,6 +158,10 @@ func (s *Server) api(rt route) http.Handler {
 			if err := sendFile(w, r, f); err != nil {
 				s.handleError(w, r, err)
 			}
+			return
+		}
+		if b, ok := v.(bytesResponse); ok {
+			sendBytes(w, b)
 			return
 		}
 		if v == nil {

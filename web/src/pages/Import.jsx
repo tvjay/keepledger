@@ -5,17 +5,8 @@
 // imports can be undone.
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from '../api.js'
-import { accountTypeLabel, formatCents } from '../money.js'
+import { accountTypeLabel, formatCents, toBase64 } from '../money.js'
 import { formatTimestamp } from '../time.js'
-
-function toBase64(buffer) {
-  const bytes = new Uint8Array(buffer)
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  }
-  return window.btoa(binary)
-}
 
 function checkLabel(a) {
   if (a.investment) return ['muted', 'Investments: not checked yet']

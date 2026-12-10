@@ -665,13 +665,15 @@ button:disabled {
   cursor: default;
 }
 
-button.secondary {
+button.secondary,
+a.button.secondary {
   background: var(--panel);
   color: var(--fg);
   border-color: var(--border-strong);
 }
 
-button.secondary:hover {
+button.secondary:hover,
+a.button.secondary:hover {
   background: var(--row-hover);
   border-color: var(--border-strong);
 }
@@ -1877,4 +1879,11 @@ tr.checked td {
 .bank-remember input[type='text'],
 .bank-remember input:not([type]) {
   margin-top: 0.25rem;
+}
+
+.bank-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
 }

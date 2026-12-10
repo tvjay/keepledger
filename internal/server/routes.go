@@ -80,6 +80,7 @@ func (s *Server) routes() []route {
 		{"POST", "/api/bank/accounts/{id}/create", adminOnly, s.createBankAccount},
 		{"GET", "/api/bank/review", loggedIn, s.bankReview},
 		{"POST", "/api/bank/accept", adminOnly, s.acceptDownloads},
+		{"POST", "/api/bank/import-file", adminOnly, s.importBankFile},
 		{"POST", "/api/bank/transactions/{id}/add", adminOnly, s.addDownload},
 		{"POST", "/api/bank/transactions/{id}/dismiss", adminOnly, s.dismissDownload},
 		{"POST", "/api/bank/transactions/{id}/undo", adminOnly, s.undoDownload},
@@ -95,6 +96,13 @@ func (s *Server) routes() []route {
 
 		{"GET", "/api/reports/balances", loggedIn, s.balancesReport},
 		{"GET", "/api/reports/categories", loggedIn, s.categoriesReport},
+		{"GET", "/api/books", loggedIn, s.booksStatus},
+		{"GET", "/api/books/year", loggedIn, s.booksYear},
+		{"PUT", "/api/books/lock", adminOnly, s.closeBooks},
+		{"GET", "/api/reports/payees", loggedIn, s.payeesReport},
+		{"GET", "/api/reports/payees.csv", loggedIn, s.payeesCSV},
+		{"GET", "/api/export", loggedIn, s.exportAll},
+		{"GET", "/api/accounts/{id}/register.csv", loggedIn, s.registerCSV},
 		{"GET", "/api/reports/trends", loggedIn, s.trendsReport},
 		{"GET", "/api/reports/tax-deductions", loggedIn, s.taxDeductionsReport},
 

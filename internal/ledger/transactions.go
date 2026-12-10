@@ -219,6 +219,9 @@ func (s *Store) insertTransaction(ctx context.Context, tx *sql.Tx, actor audit.A
 	if err := normalizeTransaction(ctx, tx, &t); err != nil {
 		return Transaction{}, err
 	}
+	if err := checkOpen(ctx, tx, t.Date); err != nil {
+		return Transaction{}, err
+	}
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO transactions (date, payee, memo, check_number, kind, hidden_from_reports, tax_deductible)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -278,6 +281,12 @@ func (s *Store) UpdateTransaction(ctx context.Context, actor audit.Actor, t Tran
 	if err := normalizeTransaction(ctx, tx, &t); err != nil {
 		return Transaction{}, err
 	}
+	if err := checkOpen(ctx, tx, before.Date); err != nil {
+		return Transaction{}, err
+	}
+	if err := checkOpen(ctx, tx, t.Date); err != nil {
+		return Transaction{}, err
+	}
 	if err := keepReconciled(before, &t); err != nil {
 		return Transaction{}, err
 	}
@@ -328,6 +337,9 @@ func (s *Store) DeleteTransaction(ctx context.Context, actor audit.Actor, id int
 func deleteTransaction(ctx context.Context, tx *sql.Tx, actor audit.Actor, id int64) error {
 	before, err := getTransaction(ctx, tx, id)
 	if err != nil {
+		return err
+	}
+	if err := checkOpen(ctx, tx, before.Date); err != nil {
 		return err
 	}
 	for _, p := range before.Postings {

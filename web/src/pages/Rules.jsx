@@ -8,7 +8,7 @@
 // what's already in the ledger.
 import { useCallback, useEffect, useState } from 'react'
 import { del, get, post, put } from '../api.js'
-import { categoryDepth, centsToInput, formatCents, parseAmount } from '../money.js'
+import { categoryLabel, centsToInput, formatCents, parseAmount } from '../money.js'
 import { merchantKey } from '../ruleSuggest.js'
 
 const TEXT_OPS = [
@@ -53,7 +53,6 @@ const blankRule = () => ({
   stop: false,
 })
 
-const categoryLabel = (c) => String.fromCharCode(160).repeat(categoryDepth(c) * 4) + c.name
 
 // describe says in words what a rule matches.
 function describe(rule, accounts) {

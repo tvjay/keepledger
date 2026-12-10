@@ -72,3 +72,20 @@ export const ACCOUNT_GROUPS = [
   ['Investments', ['brokerage', 'retirement']],
   ['Property and debt', ['asset', 'loan', 'liability']],
 ]
+
+// categoryLabel indents a subcategory under its parent in a <select> (the
+// list is sorted by full name); non-breaking spaces survive option text.
+export const categoryLabel = (c) => '\u00a0'.repeat(categoryDepth(c) * 4) + c.name
+
+export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+// toBase64 encodes file bytes for a JSON upload, in chunks so large files
+// don't overflow the argument limit.
+export function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return window.btoa(binary)
+}
