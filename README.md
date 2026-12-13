@@ -4,6 +4,16 @@ Self-hosted personal finance **record keeping**: a Quicken replacement for peopl
 
 > **Status:** early development (Phase 1, core ledger). Try it, but keep your real records elsewhere for now.
 
+## Screenshots
+
+Made-up demo data; nothing here is real.
+
+![Overview: income and expenses, account balances and net worth](docs/screenshots/overview.jpg)
+
+![A Quicken-style register with splits, transfers and cleared status](docs/screenshots/register.jpg)
+
+![Reports: income and expenses by month, and net worth over time](docs/screenshots/reports.jpg)
+
 ## Features
 
 Working now:
