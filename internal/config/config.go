@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package config loads keepledger's configuration file.
 //
@@ -20,7 +20,7 @@ type Config struct {
 	Listen    string // address the HTTP server binds to
 	DataDir   string // database and attachments
 	BackupDir string // nightly and pre-upgrade database backups
-	SourceURL string // public source repository, linked from the UI (AGPL §13)
+	SourceURL string // public source repository, linked from the UI
 	// SecretKeyFile holds the key that encrypts the bank connection.
 	SecretKeyFile string
 }

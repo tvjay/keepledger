@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Closing the books: a date up to which transactions can no longer be added,
 // changed or deleted, so a year that has been filed stays as it was. Marking

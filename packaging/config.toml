@@ -14,6 +14,6 @@ data_dir = "/var/lib/keepledger"
 # allows writing to this default path.
 backup_dir = "/var/backups/keepledger"
 
-# Public source repository, linked from every page as the AGPL requires.
+# Public source repository, linked from every page.
 # If you run a modified version, point this at your own source.
 source_url = "https://github.com/tvjay/keepledger"

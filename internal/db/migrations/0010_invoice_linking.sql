@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- An invoice's payment is either a deposit made by marking it paid, or one
 -- that was already recorded (typed in or imported) and linked to it.

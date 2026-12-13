@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Settings > Backups (admins): the server's backups, backing up now,
 // downloading, restoring, deleting, and the database check. A restore restarts the

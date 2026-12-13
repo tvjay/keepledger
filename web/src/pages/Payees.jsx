@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Payee report: who the money went to and came from over a period.
 import { useMemo, useState } from 'react'

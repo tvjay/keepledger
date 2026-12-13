@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # nfpm configuration for the keepledger .deb. Run from the repository root by
 # scripts/build.sh, which sets VERSION and generates the files under build/.

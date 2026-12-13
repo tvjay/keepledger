@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Automatic transaction rules. A rule has "if" conditions and "then"
 // actions. Rules fill in the payee and category (or transfer account) that

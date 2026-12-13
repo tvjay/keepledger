@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // An optional starting set of categories, offered when there are none.
 // [name, kind, [subcategories]]. Rename, hide or delete any of them later.

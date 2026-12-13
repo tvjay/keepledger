@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Reports > Taxes: a year's tax-deductible transactions grouped by
 // category, with category totals and a grand total. A transaction counts

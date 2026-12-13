@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Source checks that run before the build: formatting, vet and a secret scan
 # of the full git history. Needs Go and git.

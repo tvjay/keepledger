@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Importing a bank's OFX/QFX/CSV file: the rows join the downloads waiting
 // for review, exactly as SimpleFIN's do, so they are matched, categorized

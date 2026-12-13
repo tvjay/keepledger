@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // DangerConfirm is the form for an action that can't easily be undone
 // (Reset, Restore): the admin's password plus a typed confirmation word,

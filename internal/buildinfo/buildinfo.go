@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package buildinfo holds version information stamped in at link time.
 package buildinfo
@@ -16,15 +16,15 @@ var (
 )
 
 // License is the SPDX identifier for keepledger's license.
-const License = "AGPL-3.0-or-later"
+const License = "GPL-3.0-or-later"
 
 // String returns a one-line version description.
 func String() string {
 	return fmt.Sprintf("keepledger %s (commit %s, %s)", Version, Commit, License)
 }
 
-// SourceLink returns a link to the source of this exact build, as AGPL
-// section 13 requires. base is the repository URL.
+// SourceLink returns a link to the source of this exact build, for the source
+// offer in the UI. base is the repository URL.
 func SourceLink(base string) string {
 	if Commit == "unknown" || base == "" {
 		return base

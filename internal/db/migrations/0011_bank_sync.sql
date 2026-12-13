@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- Bank sync (SimpleFIN). Downloaded transactions wait in bank_transactions
 -- until someone adds them to the ledger, matches them to a transaction

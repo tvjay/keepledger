@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Import a Quicken QIF export: choose a file (or one per account), review a preview (a full
 // import that the server rolls back), then import it for real. Past

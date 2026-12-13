@@ -4,7 +4,7 @@ Thanks for your interest in keepledger.
 
 ## License of contributions
 
-keepledger is licensed under the GNU Affero General Public License v3.0 or later. By contributing, you agree that your contribution is licensed under the same terms (AGPL-3.0-or-later).
+keepledger is licensed under the GNU General Public License v3.0 or later. By contributing, you agree that your contribution is licensed under the same terms (GPL-3.0-or-later).
 
 ## Developer Certificate of Origin
 
@@ -18,7 +18,7 @@ There is no contributor license agreement. Each contributor keeps the copyright 
 
 ## Guidelines
 
-- Add `SPDX-License-Identifier: AGPL-3.0-or-later` at the top of new source files.
+- Add `SPDX-License-Identifier: GPL-3.0-or-later` at the top of new source files.
 - Never commit real financial data. Test fixtures must be synthetic or fully anonymized.
 - Never commit secrets, keys, tokens or databases.
 - Run `gofmt` and the tests before sending a change.

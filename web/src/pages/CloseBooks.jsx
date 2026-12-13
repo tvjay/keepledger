@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Settings > Close books (admins): close a finished year so its transactions
 // can no longer be added, changed or deleted, after a checklist of loose ends.

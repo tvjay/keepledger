@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- Statement reconciliation. While a reconciliation is in progress, the
 -- user marks postings cleared; finishing turns every cleared posting in the

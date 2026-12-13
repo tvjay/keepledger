@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Bank sync: what was downloaded, and the review that turns it into ledger
 // transactions. Nothing downloaded changes the ledger until it is reviewed.

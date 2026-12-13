@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Builds the web UI, runs the Go tests, compiles the binaries and packages
 # dist/keepledger_<version>_amd64.deb. Needs Go, Node.js/npm and git.
@@ -28,7 +28,7 @@ echo "== Web UI"
 	else
 		npm install --no-audit --no-fund
 	fi
-	# Fails the build if a bundled dependency's license isn't AGPL-3 compatible.
+	# Fails the build if a bundled dependency's license isn't GPL-3 compatible.
 	npx --yes license-checker@25.0.1 --production --excludePrivatePackages \
 		--onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD' \
 		--plainVertical > ../build/npm-licenses.txt
@@ -49,22 +49,26 @@ done
 
 echo "== Package docs"
 # Debian requires the license in /usr/share/doc/<package>/copyright. This
-# is the plain (not machine-readable) form, which has no copyright notice.
+# is the plain (not machine-readable) form.
+# Debian policy has a GPL package point to /usr/share/common-licenses/GPL-3
+# instead of embedding the text (lintian: copyright-file-contains-full-gpl-license).
 {
 	cat <<EOF
 keepledger
 Source: https://github.com/tvjay/keepledger
 Contact: ${MAINTAINER}
 
+Copyright (C) 2026 TVJAY
+
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as published
+it under the terms of the GNU General Public License as published
 by the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 
-The full text of the license follows.
+On Debian systems, the full text of the GNU General Public License
+version 3 can be found in /usr/share/common-licenses/GPL-3.
 
 EOF
-	cat LICENSE
 } > build/copyright
 
 # Upstream Go ships GOROOT/LICENSE; Debian's golang packages move it to
@@ -79,7 +83,7 @@ done
 [[ -n "$go_license" ]] || { echo "Go license file not found" >&2; exit 1; }
 
 # Go modules compiled into the binaries. Each must ship a license file in
-# a permissive, AGPL-3 compatible family (MIT, BSD, ISC, Apache-2.0).
+# a permissive, GPL-3 compatible family (MIT, BSD, ISC, Apache-2.0).
 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/... |
 	sort -u > build/go-modules.txt
 : > build/go-licenses.txt

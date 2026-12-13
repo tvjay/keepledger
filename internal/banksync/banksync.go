@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package banksync keeps the SimpleFIN connection and downloads from it:
 // on request, and every few hours on its own. The access URL is encrypted

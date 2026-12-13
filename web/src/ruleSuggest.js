@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Suggests what a rule should match from a bank description: the merchant,
 // without the card, date, city and store number that differ every time.

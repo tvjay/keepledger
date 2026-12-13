@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 import { Fragment, useEffect, useState } from 'react'
 import { get } from '../api.js'
 import { displayTimeZone, formatTimestamp } from '../time.js'

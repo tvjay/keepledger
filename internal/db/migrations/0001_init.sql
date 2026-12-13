@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- Core ledger. Money is stored as integer cents. Every transaction's
 -- postings sum to zero (checked by the ledger package, which is the only

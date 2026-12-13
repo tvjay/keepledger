@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Builds the keepledger .deb and attaches it to a GitHub release.
+#
+#   git tag -a v0.4.0 -m "keepledger 0.4.0" && git push origin v0.4.0
+#
+# Pushing a vX.Y.Z tag runs the same checks, build and lintian run as
+# scripts/release.sh, on Debian 13 (trixie), then creates the release (or
+# adds the .deb to one you already made for that tag). A tag with a
+# pre-release suffix (v0.4.0-rc1) becomes a pre-release.
+#
+# "Run workflow" on the Actions page builds the current branch and keeps the
+# .deb as a downloadable artifact for 14 days, without making a release.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git golang-go lintian nodejs npm
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scripts/version.sh and the secret scan read the history
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Checks (gofmt, vet, secret scan)
+        run: bash scripts/checks.sh
+
+      - name: Build the package
+        run: bash scripts/build.sh
+
+      - name: Lintian
+        run: lintian --fail-on error,warning --info dist/*.deb
+
+      - name: Show what was built
+        run: |
+          ls -l dist/
+          dpkg-deb --info dist/*.deb | head -20
+          sha256sum dist/*.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keepledger-deb
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    # Only for a tag push; a manual run stops after the artifact above.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: keepledger-deb
+          path: dist
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          deb=$(ls dist/keepledger_*_amd64.deb)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A release you wrote by hand keeps its notes; only the file is replaced.
+            gh release upload "$TAG" "$deb" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            flags=()
+            [[ "$TAG" == *-* ]] && flags+=(--prerelease)
+            gh release create "$TAG" "$deb" --repo "$GITHUB_REPOSITORY" \
+              --title "keepledger ${TAG#v}" --generate-notes "${flags[@]}"
+          fi

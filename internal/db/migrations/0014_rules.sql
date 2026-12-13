@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- Automatic transaction rules: "if" conditions that match a downloaded or
 -- recorded transaction and "then" actions that set its payee and category

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package simplefin is a read-only client for the SimpleFIN protocol
 // (https://www.simplefin.org/protocol.html).

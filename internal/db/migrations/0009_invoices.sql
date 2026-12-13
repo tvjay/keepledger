@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- Invoices sent and waiting to be paid. An invoice is not part of the
 -- ledger: it changes no balance or report until it is marked paid, which

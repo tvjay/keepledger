@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 
 /* ---------- Design tokens ---------- */
 
@@ -348,7 +348,7 @@ aside {
 }
 
 /* The version, pinned to the bottom of the sidebar; it links to the
-   source of the running build (the AGPL's source offer). */
+   source of the running build (a source offer). */
 aside .version {
   margin: auto 0 0;
   padding: 1rem 0.6rem 0;

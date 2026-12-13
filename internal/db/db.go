@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package db opens keepledger's SQLite database and keeps its schema up to
 // date with the migrations embedded in the binary.

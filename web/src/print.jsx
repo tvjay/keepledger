@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Printing a report: the browser's print dialog prints, or saves as PDF.
 // The print styles in App.css show only the report.

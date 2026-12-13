@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- Transactions can be hidden from income and expense reports (for example
 -- a purchase that was reimbursed, and the reimbursement). They still count

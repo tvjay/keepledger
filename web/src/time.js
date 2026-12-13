@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Timestamps (audit log, imports) are stored in UTC and shown in the
 // signed-in user's chosen time zone, or the browser's when none is set.

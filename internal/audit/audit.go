@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package audit records who changed what. Entries are written in the same
 // database transaction as the change itself, so the log can't miss one.

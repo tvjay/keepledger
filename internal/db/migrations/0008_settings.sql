@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- Server-wide settings changed from the web UI (the backup schedule and
 -- retention for now), as JSON values by key. A missing key means the

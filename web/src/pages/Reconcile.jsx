@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Reconcile an account against a statement: confirm the ending date and
 // balance (today's, unless changed),tick off the transactions that appear on it until the

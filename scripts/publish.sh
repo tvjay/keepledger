@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Uploads dist/*.deb to the Gitea Debian package registry. Pre-release
 # versions (containing ~) go to the "testing" component, others to "main".

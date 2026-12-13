@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 // Command demoqif writes a made-up Quicken QIF export, for trying
 // keepledger with realistic-looking data. Nothing in it is real.

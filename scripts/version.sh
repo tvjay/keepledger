@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Prints the version of this checkout:
 #   - HEAD tagged vX.Y.Z:            X.Y.Z

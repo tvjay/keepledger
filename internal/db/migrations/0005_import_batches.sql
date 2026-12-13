@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- Imports (Quicken QIF for now). Everything an import creates carries its
 -- batch ID, so the whole import can be undone. The same file (by SHA-256)

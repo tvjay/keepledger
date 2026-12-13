@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Monthly trends on the Reports page: income vs. expenses by month (paired
 // columns) and month-end net worth (a line). Plain SVG, no chart library.

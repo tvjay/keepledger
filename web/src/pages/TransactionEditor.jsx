@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Add or edit a transaction from one account's point of view, Quicken-style:
 // a payment or deposit, paid to (or from) one category or account, or split

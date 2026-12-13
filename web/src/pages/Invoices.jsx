@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Invoices sent and waiting to be paid. They change no balance or report
 // until marked paid, which records the deposit.

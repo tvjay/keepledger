@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 import { useState } from 'react'
 import { del, post, put } from '../api.js'
 import { ACCOUNT_TYPES, parseAmount, today } from '../money.js'

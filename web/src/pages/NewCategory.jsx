@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Add a category without leaving the form that needs it. It sits inside
 // that form, so it has no form of its own: Enter adds the category rather

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { get, put } from '../api.js'
 import { accountTypeLabel, formatCents } from '../money.js'

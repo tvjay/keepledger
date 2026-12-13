@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Bank sync through SimpleFIN: review what was downloaded, choose which
 // accounts the bank's accounts feed, and manage the connection. Nothing

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 package server
 
@@ -155,7 +155,7 @@ func TestVersionIsPublic(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&info); err != nil {
 		t.Fatal(err)
 	}
-	if info.License != "AGPL-3.0-or-later" || info.Source == "" {
+	if info.License != "GPL-3.0-or-later" || info.Source == "" {
 		t.Errorf("unexpected version info %+v", info)
 	}
 }

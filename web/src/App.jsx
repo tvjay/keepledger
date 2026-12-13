@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, UNAUTHORIZED_EVENT, useGet } from './api.js'
 import { ACCOUNT_GROUPS, formatCents } from './money.js'
@@ -60,8 +60,7 @@ export default function App() {
       />
     )
 
-  // The source code offer the AGPL requires (section 13) is the version
-  // link at the foot of the sidebar.
+  // The source link is the version link at the foot of the sidebar.
   return <div className="app">{body}</div>
 }
 
@@ -227,8 +226,8 @@ function Sidebar({ accounts, current, isAdmin }) {
   )
 }
 
-// Version is the running version, linking to its source code: the offer
-// the AGPL requires for software used over a network.
+// Version is the running version, linking to its source code: the
+// source for software used over a network.
 function Version() {
   const { data: info } = useGet('/api/version')
   if (!info) return null

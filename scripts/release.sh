@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Checks, builds, lints and installs the keepledger .deb, and optionally
 # publishes it. Run as root on a Debian 13 (trixie) amd64 machine:

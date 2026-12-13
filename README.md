@@ -134,7 +134,9 @@ bash scripts/build.sh
 
 ### Releasing
 
-There is no CI service. Releases are built on a Debian 13 (trixie) amd64 machine with the build tools plus `lintian` and `curl`. As root, in a checkout of this repository:
+On GitHub, pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`: the same checks, build and `lintian` run on Debian 13, then it creates the release and attaches the `.deb` (or adds it to a release you already made for that tag). **Run workflow** on the Actions page builds the current branch and keeps the `.deb` as an artifact without releasing.
+
+To build by hand instead, use a Debian 13 (trixie) amd64 machine with the build tools plus `lintian` and `curl`. As root, in a checkout of this repository:
 
 ```bash
 bash scripts/release.sh
@@ -147,6 +149,6 @@ This runs the checks, builds the `.deb`, lints it, and installs it. What the ins
 
 ## License
 
-keepledger is free software under the [GNU Affero General Public License v3.0 or later](LICENSE). If you run a modified version for others over a network, you must offer them its source code; the version shown at the bottom of the sidebar links to the source of the running build for this reason (configure `source_url` for your fork).
+keepledger is free software under the [GNU General Public License v3.0 or later](LICENSE). The version shown at the bottom of the sidebar links to the source of the running build for this reason (configure `source_url` for your fork).
 
 Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
