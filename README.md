@@ -29,7 +29,19 @@ Budgets, goals and forecasting are deliberately out of scope.
 
 ## Installing
 
-keepledger ships as a Debian 13 (trixie) amd64 package from a Gitea Debian package registry. Replace `<gitea>` and `<owner>` with your Gitea server and package owner.
+### From a downloaded .deb (simplest)
+
+On Debian 13 (trixie) amd64, download `keepledger_<version>_amd64.deb` from the [Releases page](https://github.com/tvjay/keepledger/releases) and install it:
+
+```sh
+sudo apt install ./keepledger_<version>_amd64.deb
+```
+
+`apt` installs the dependencies and sets up the service. Upgrade later by installing a newer `.deb` the same way; your data is kept.
+
+### From a Debian package registry
+
+keepledger also ships from a Gitea Debian package registry. Replace `<gitea>` and `<owner>` with your Gitea server and package owner.
 
 Download the repository signing key:
 
